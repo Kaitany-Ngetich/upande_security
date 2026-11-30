@@ -1,0 +1,150 @@
+{
+ "actions": [],
+ "autoname": "MF-.#####",
+ "creation": "2026-11-30 19:30:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "feature_name",
+  "feature_type",
+  "farm",
+  "column_break_main",
+  "active",
+  "colour",
+  "section_map",
+  "location",
+  "section_notes",
+  "description"
+ ],
+ "fields": [
+  {
+   "fieldname": "feature_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "What the guards call it - e.g. Main Parking, Staff Canteen."
+  },
+  {
+   "fieldname": "feature_type",
+   "fieldtype": "Select",
+   "label": "Type",
+   "options": "Parking\nCanteen\nOffice\nGate\nGuard Post\nStore\nCold Store\nPackhouse\nGreenhouse\nWorkshop\nFuel Station\nWater Point\nAssembly Point\nClinic\nHousing\nDumpsite\nRoad\nFootpath\nFence\nPerimeter Wall\nPipeline\nDrainage\nPower Line\nOther",
+   "default": "Other",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "farm",
+   "fieldtype": "Link",
+   "options": "Farm",
+   "label": "Farm",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "active",
+   "fieldtype": "Check",
+   "label": "Show on Maps",
+   "default": "1",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "colour",
+   "fieldtype": "Color",
+   "label": "Colour",
+   "description": "Optional. Leave blank to use the type's colour."
+  },
+  {
+   "fieldname": "section_map",
+   "fieldtype": "Section Break",
+   "label": "Where It Is"
+  },
+  {
+   "fieldname": "location",
+   "fieldtype": "Geolocation",
+   "label": "Location",
+   "reqd": 1,
+   "description": "Drop a marker for a spot (a canteen, a gate), draw a line for a route (a road, a fence, a pipeline), or a shape for an area (a parking yard, a greenhouse block). Use the tools on the left of the map; zoom in on the farm first."
+  },
+  {
+   "fieldname": "section_notes",
+   "fieldtype": "Section Break",
+   "label": "Notes",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  }
+ ],
+ "links": [],
+ "modified": "2026-11-30 19:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Security",
+ "name": "Farm Map Feature",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "Security Head",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CEO",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "General Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  },
+  {
+   "role": "Farm Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1,
+   "print": 1
+  }
+ ],
+ "search_fields": "feature_name,feature_type,farm",
+ "show_title_field_in_link": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "feature_name",
+ "track_changes": 1
+}
