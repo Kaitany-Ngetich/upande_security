@@ -67,17 +67,21 @@ class TestRank(unittest.TestCase):
 		rows, weights, farm_cov, covered_m2 = pr._rank("F", guards, 10000)
 		self.assertEqual(weights, pr.NO_SCAN_WEIGHTS)
 		by = {r["guard"]: r for r in rows}
+		# The 2 500 m² both swept is split: a 2 500 + 1 250, b 1 250.
+		self.assertEqual(by["a"]["area_ha"], 0.38)
+		self.assertEqual(by["b"]["area_ha"], 0.12)
+		self.assertEqual(by["a"]["coverage_pct"], 37.5)
+		self.assertEqual(by["a"]["swept_ha"], 0.5)
+		self.assertEqual(by["b"]["swept_ha"], 0.25)
 		# No incidents: everyone has full safety (0.2).
-		# a: 0.5 * 1 + 0.3 * 0.5 + 0.2 = 0.85; b: 0.5 * 0.5 + 0.3 * 1 + 0.2 = 0.75
+		# a: 0.5 * 1 + 0.3 * 0.5 + 0.2 = 0.85; b: 0.5 * 1/3 + 0.3 * 1 + 0.2 = 0.667
 		self.assertEqual(by["a"]["score"], 85.0)
-		self.assertEqual(by["b"]["score"], 75.0)
+		self.assertEqual(by["b"]["score"], 66.7)
 		self.assertEqual([r["guard"] for r in rows], ["a", "b"])
-		self.assertEqual(by["a"]["coverage_pct"], 50.0)
-		self.assertEqual(by["a"]["area_ha"], 0.5)
-		self.assertEqual(by["b"]["area_ha"], 0.25)
-		# b's strip lies inside a's: the farm as a whole swept 5 000 m² once.
+		# The farm as a whole swept 5 000 m² once - and the shares add up to it.
 		self.assertEqual(farm_cov, 50.0)
 		self.assertEqual(covered_m2, 5000)
+		self.assertAlmostEqual(sum(r["area_ha"] for r in rows), 0.5, places=2)
 
 	def test_scans_count_when_the_farm_has_any(self):
 		guards = {"a": _stats(swept_m=10, metres=1000, valid_scans=4), "b": _stats(swept_m=10, metres=1000)}

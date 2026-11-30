@@ -41,6 +41,12 @@ inside the boundary (patrol_sweep). A second query per day reads the
 day's points in order to draw it; a day's corridor per guard is cached
 with its other figures. The grid cells are still worked out - they colour
 the coverage map - but no longer decide how much was patrolled.
+
+A guard's area is their fair share of the farm's swept ground: ground only
+they swept is theirs, ground k guards swept is split k ways
+(patrol_sweep.shares). Walking the same path again adds nothing, and the
+guards' areas add up to the farm's covered area, never more than the farm.
+swept_ha keeps everything a guard swept, shared ground included.
 """
 
 import datetime
@@ -318,7 +324,8 @@ def get_guard_ranking(period="this_week", from_date=None, to_date=None, farm=Non
 			"weights": weights,
 			# Totals for the farm. Distance, time, patrols and scans add up
 			# across guards; area does not (two guards on the same path sweep
-			# it once), so covered_ha is everyone's corridors together.
+			# it once), so covered_ha is everyone's corridors together - and
+			# each guard's area_ha is their share of it, so those add up to it.
 			"area_ha": round(farm_m2 / 10000, 2) if farm_m2 else None,
 			"covered_ha": round(covered_m2 / 10000, 2) if farm_m2 else None,
 			"distance_km": round(sum(r["distance_km"] for r in ranked), 2),
@@ -800,7 +807,11 @@ def _rank(farm, guards, farm_m2, shift_inc=None):
 		weights = NO_COVERAGE_WEIGHTS if any_scans else DISTANCE_ONLY
 
 	swept = {gid: patrol_sweep.union(s.get("sweeps") or []) for gid, s in guards.items()}
-	swept_m2 = {gid: patrol_sweep.area_m2(g) for gid, g in swept.items()}
+	# A guard's area is their fair share: ground several guards swept is
+	# split between them, so the guards' areas add up to the farm's covered
+	# ground and never to more than the farm. own_m2 is all they swept.
+	own_m2 = {gid: patrol_sweep.area_m2(g) for gid, g in swept.items()}
+	swept_m2 = patrol_sweep.shares(swept) if farm_m2 else own_m2
 
 	def pct(m2):
 		return round(100 * m2 / farm_m2, 1) if farm_m2 else None
@@ -832,6 +843,7 @@ def _rank(farm, guards, farm_m2, shift_inc=None):
 			"cells": len(s["cells"]),
 			"coverage_pct": pct(m2),
 			"area_ha": round(m2 / 10000, 2) if farm_m2 else None,
+			"swept_ha": round(own_m2[gid] / 10000, 2) if farm_m2 else None,
 			"patrol_hours": round(s["seconds"] / 3600, 2),
 			"patrols": s["patrols"],
 			"points": s["points"],

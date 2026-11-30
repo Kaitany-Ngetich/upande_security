@@ -125,3 +125,28 @@ class TestGuardStats(unittest.TestCase):
 		s = self.run_rows([("P1", 0.05, 36.05, None, None, 0), ("P1", 0.05, 36.051, 60, 111.3, 1)], offset=None)
 		self.assertEqual(s["sweeps"], [])
 		self.assertAlmostEqual(s["metres"], 111.3)
+
+
+class TestShares(unittest.TestCase):
+	def test_shared_ground_is_split_and_adds_up_to_the_union(self):
+		from shapely.geometry import box
+
+		# Six guards all sweeping the same 100 x 100 m: 10 000 m² between them.
+		got = ps.shares({g: box(0, 0, 100, 100) for g in "abcdef"})
+		for v in got.values():
+			self.assertAlmostEqual(v, 10000 / 6, delta=1)
+		self.assertAlmostEqual(sum(got.values()), 10000, delta=1)
+
+	def test_ground_nobody_else_swept_stays_whole(self):
+		from shapely.geometry import box
+
+		got = ps.shares({"a": box(0, 0, 100, 100), "b": box(200, 0, 300, 100), "c": None})
+		self.assertEqual(got, {"a": 10000, "b": 10000, "c": 0.0})
+
+	def test_partial_overlap(self):
+		from shapely.geometry import box
+
+		# a 0-100, b 50-150 (x), 100 tall: 5 000 shared, 5 000 each alone.
+		got = ps.shares({"a": box(0, 0, 100, 100), "b": box(50, 0, 150, 100)})
+		self.assertAlmostEqual(got["a"], 7500, delta=10)
+		self.assertAlmostEqual(got["b"], 7500, delta=10)

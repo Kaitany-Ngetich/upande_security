@@ -148,3 +148,49 @@ def decode(text):
 	import shapely
 
 	return shapely.from_wkb(zlib.decompress(base64.b64decode(text)))
+
+
+# Fair shares: sample the covered ground on a grid of at most this many
+# points (finer than 1 m is never needed), then scale to the exact area.
+_SHARE_MAX_SAMPLES = 250000
+_SHARE_MIN_CELL_M = 1.0
+
+
+def shares(geoms):
+	"""{key: m²} - each one's fair share of the ground they covered between
+	them. Ground only one of them swept is theirs in full; ground k of them
+	swept is split k ways. The shares add up to the area of their union, so
+	the guards' areas never add up to more than the farm. `geoms` is
+	{key: geometry or None}."""
+	import numpy as np
+	import shapely
+
+	own = {k: area_m2(g) for k, g in geoms.items()}
+	live = {k: g for k, g in geoms.items() if g is not None and not g.is_empty}
+	if len(live) < 2:
+		return own
+	together = union(live.values())
+	total = area_m2(together)
+	# No ground in common: everyone keeps their own.
+	if sum(own[k] for k in live) - total < 1.0:
+		return own
+
+	minx, miny, maxx, maxy = together.bounds
+	cell = max(_SHARE_MIN_CELL_M, math.sqrt(max((maxx - minx) * (maxy - miny), 1.0) / _SHARE_MAX_SAMPLES))
+	xs = np.arange(minx + cell / 2, maxx, cell)
+	ys = np.arange(miny + cell / 2, maxy, cell)
+	gx, gy = np.meshgrid(xs, ys)
+	gx, gy = gx.ravel(), gy.ravel()
+
+	inside = {}
+	for k, g in live.items():
+		shapely.prepare(g)
+		inside[k] = shapely.contains_xy(g, gx, gy)
+	count = np.sum(list(inside.values()), axis=0)
+	weight = np.divide(1.0, count, out=np.zeros(count.shape), where=count > 0)
+	raw = {k: float(weight[m].sum()) for k, m in inside.items()}
+	raw_total = sum(raw.values())
+	out = dict(own)
+	for k in live:
+		out[k] = total * raw[k] / raw_total if raw_total else 0.0
+	return out
