@@ -2150,11 +2150,79 @@ def fetchPatrolData(date=None, farm=None):
                 boundary_area = boundary_filter_area(farm, poly)
         except Exception:
             farm_area = boundary_area = None
+
+    # No farm selected (all farms), Hide Patrol Points Outside Farm Boundary
+    # on: each point is held to ITS OWN farm's boundary (the farm stamped on
+    # it at capture, else its guard's), and an untagged point to whichever
+    # farm's boundary contains it. Before, the boundary only applied with a
+    # farm selected, so the all-farms map drew guards' walks home and trips
+    # between farms.
+    from upande_security.api.feature_flags import is_feature_enabled
+    all_farm_filter = not farm and is_feature_enabled("feature_patrol_boundary_filter")
+    area_cache = {}
+
+    def farm_boundary(name):
+        if name not in area_cache:
+            try:
+                from upande_security.api.patrol_coverage import boundary_filter_area
+                area_cache[name] = boundary_filter_area(name)
+            except Exception:
+                area_cache[name] = None
+        return area_cache[name]
+
+    def all_boundaries():
+        if "__all__" not in area_cache:
+            names = frappe.get_all("Farm", pluck="name")
+            area_cache["__all__"] = [(n, a) for n, a in ((n, farm_boundary(n)) for n in names) if a is not None]
+        return area_cache["__all__"]
+
+    # Decided for every point up front, one vectorised test per farm: testing
+    # point by point doubled the map's load time on a busy day.
+    # in_farm[i]: the farm point i is held to and inside, "" for a point
+    # whose farm has no boundary (kept as is), None for a point outside.
+    in_farm = [""] * len(points)
+    if all_farm_filter and points:
+        import numpy as np
+        import shapely
+
+        lats = np.array([_patrol_float(p.get("latitude")) or 0.0 for p in points])
+        lngs = np.array([_patrol_float(p.get("longitude")) or 0.0 for p in points])
+        tags = [
+            str(p.get("farm") or "").strip()
+            or guard_farms.get(p.get("internal_guard") or p.get("external_guard") or "")
+            or ""
+            for p in points
+        ]
+        by_farm = {}
+        for i, t in enumerate(tags):
+            by_farm.setdefault(t, []).append(i)
+        for tag, idx in by_farm.items():
+            idx = np.array(idx)
+            if tag:
+                area = farm_boundary(tag)
+                if area is None:
+                    continue
+                ok = shapely.contains_xy(area.context, lngs[idx], lats[idx])
+                for i, good in zip(idx, ok):
+                    in_farm[i] = tag if good else None
+            else:
+                left = idx
+                for name, area in all_boundaries():
+                    if not len(left):
+                        break
+                    ok = shapely.contains_xy(area.context, lngs[left], lats[left])
+                    for i in left[ok]:
+                        in_farm[i] = name
+                    left = left[~ok]
+                for i in left:
+                    in_farm[i] = None
+
+    group_area = {}
     pending_break = set()
     identities = {}
 
     groups = {}
-    for p in points:
+    for i, p in enumerate(points):
         lat = _patrol_float(p.get("latitude"))
         lng = _patrol_float(p.get("longitude"))
         # patrol_rules.valid_fix: also drops (0, 0), a phone with no fix yet.
@@ -2188,6 +2256,15 @@ def fetchPatrolData(date=None, farm=None):
             if guard_farm or farm_area is None or not farm_area.contains(Point(lng, lat)):
                 continue
             guard_farm = farm
+        elif all_farm_filter:
+            held = in_farm[i]
+            if held is None:
+                if key in groups:
+                    pending_break.add(key)
+                continue
+            if held:
+                guard_farm = held
+                group_area.setdefault(key, farm_boundary(held))
 
         if key not in groups:
             groups[key] = {
@@ -2202,12 +2279,13 @@ def fetchPatrolData(date=None, farm=None):
         if key in pending_break:
             pending_break.discard(key)
             groups[key]["breaks"].append(len(pts_so_far))
-        elif boundary_area is not None and pts_so_far:
+        elif (boundary_area if boundary_area is not None else group_area.get(key)) is not None and pts_so_far:
             # Two in-farm points can still be joined by a line that cuts
             # outside - a gap in GPS while the guard stepped out, or a bend
             # in the boundary. Split there too rather than draw it.
+            line_area = boundary_area if boundary_area is not None else group_area[key]
             prev_lat, prev_lng = pts_so_far[-1]
-            if not boundary_area.contains(LineString([(prev_lng, prev_lat), (lng, lat)])):
+            if not line_area.contains(LineString([(prev_lng, prev_lat), (lng, lat)])):
                 groups[key]["breaks"].append(len(pts_so_far))
         pts_so_far.append([lat, lng])
         groups[key]["timestamps"].append(p.get("captured_at"))
