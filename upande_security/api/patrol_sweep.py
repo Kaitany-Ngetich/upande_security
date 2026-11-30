@@ -64,6 +64,19 @@ def offset_m():
 	return min(max(value, 1), MAX_OFFSET_M) if value > 0 else DEFAULT_OFFSET_M
 
 
+def farm_offsets():
+	"""{farm: metres} from Security Ops Settings > Sweep Offset per Farm -
+	the farms whose offset differs from the default."""
+	if not frappe.db.table_exists("Patrol Sweep Offset"):
+		return {}
+	rows = frappe.get_all(
+		"Patrol Sweep Offset",
+		filters={"parent": "Security Ops Settings", "parentfield": "farm_sweep_offsets"},
+		fields=["farm", "sweep_offset_m"],
+	)
+	return {r.farm: min(max(int(r.sweep_offset_m), 1), MAX_OFFSET_M) for r in rows if r.farm and r.sweep_offset_m}
+
+
 def frame(poly):
 	"""The flat metre frame for a farm boundary (shapely, lng/lat)."""
 	minx, miny, _maxx, maxy = poly.bounds

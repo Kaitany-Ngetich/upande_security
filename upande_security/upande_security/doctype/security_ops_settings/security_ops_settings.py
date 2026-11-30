@@ -135,6 +135,13 @@ class SecurityOpsSettings(Document):
 			frappe.throw("Boundary Tolerance must be between 0 and 500 meters.")
 		if self.coverage_sweep_offset_m and not 1 <= self.coverage_sweep_offset_m <= 500:
 			frappe.throw("Patrol Sweep Offset must be between 1 and 500 meters.")
+		seen = set()
+		for row in self.get("farm_sweep_offsets") or []:
+			if row.farm in seen:
+				frappe.throw("Row {0}: {1} is listed twice in Sweep Offset per Farm.".format(row.idx, row.farm))
+			seen.add(row.farm)
+			if not 1 <= (row.sweep_offset_m or 0) <= 500:
+				frappe.throw("Row {0}: the sweep offset for {1} must be between 1 and 500 meters.".format(row.idx, row.farm))
 		if (
 			self.coverage_fresh_hours
 			and self.coverage_stale_hours

@@ -220,7 +220,7 @@ def _window_stats(ctx, start, end, in_scope):
 			pieces = ((tuple(k.split("\x1f", 1)), v) for k, v in _day_stats(d, ctx).items())
 		elif a < b:
 			pieces = _guard_stats(
-				ctx["geos"], str(a), str(b - datetime.timedelta(seconds=1)), ctx["boundary_on"], ctx["offset"]
+				ctx["geos"], str(a), str(b - datetime.timedelta(seconds=1)), ctx["boundary_on"], ctx["offsets"]
 			).items()
 		else:
 			pieces = ()
@@ -328,6 +328,7 @@ def get_guard_ranking(period="this_week", from_date=None, to_date=None, farm=Non
 			# each guard's area_ha is their share of it, so those add up to it.
 			"area_ha": round(farm_m2 / 10000, 2) if farm_m2 else None,
 			"covered_ha": round(covered_m2 / 10000, 2) if farm_m2 else None,
+			"sweep_offset_m": ctx["offsets"].get(f, ctx["offset"]),
 			"distance_km": round(sum(r["distance_km"] for r in ranked), 2),
 			"patrol_hours": round(sum(r["patrol_hours"] for r in ranked), 2),
 			"patrols": sum(r["patrols"] for r in ranked),
@@ -368,7 +369,9 @@ def get_guard_ranking(period="this_week", from_date=None, to_date=None, farm=Non
 		"day_start": day_start().strftime("%H:%M"),
 		"cell_width_m": ctx["width"],
 		"cell_height_m": ctx["height"],
-		"sweep_offset_m": ctx["offset"],
+		# One figure when every farm shown uses the same offset; None when
+		# they differ (each farm's is on its row).
+		"sweep_offset_m": _one_offset(ctx, [f["farm"] for f in farm_info]),
 		"weights": WEIGHTS,
 		"no_scan_weights": NO_SCAN_WEIGHTS,
 		"max_gap_s": MAX_GAP_S,
@@ -409,12 +412,15 @@ def _context():
 	tol = 5 if tol is None else max(0, int(tol))
 	offset = patrol_sweep.offset_m()
 	geos = [_farm_geo(f, width, height, tol) for f in frappe.get_all("Farm", pluck="name", order_by="name asc")]
+	# Each farm's sweep offset: its own from Sweep Offset per Farm, else the default.
+	overrides = patrol_sweep.farm_offsets()
+	offsets = {g["farm"]: overrides.get(g["farm"], offset) for g in geos}
 	config = _digest(json.dumps(
-		[[g["farm"], g["key"]] for g in geos]
+		[[g["farm"], g["key"], offsets[g["farm"]]] for g in geos]
 		+ [boundary_on, MAX_ACCURACY_M, MAX_GAP_S, MAX_SPEED_KMH, RULES_VERSION, offset, patrol_sweep.SWEEP_VERSION]
 	), 12)
-	return {"width": width, "height": height, "boundary_on": boundary_on, "offset": offset, "geos": geos,
-		"config": config}
+	return {"width": width, "height": height, "boundary_on": boundary_on, "offset": offset, "offsets": offsets,
+		"geos": geos, "config": config}
 
 
 def warm_ranking_days():
@@ -449,7 +455,7 @@ def _day_stats(day, ctx):
 	cached = frappe.cache.get_value(key)
 	if cached is not None:
 		return cached
-	raw = _guard_stats(ctx["geos"], f"{day} 00:00:00", f"{day} 23:59:59", ctx["boundary_on"], ctx["offset"])
+	raw = _guard_stats(ctx["geos"], f"{day} 00:00:00", f"{day} 23:59:59", ctx["boundary_on"], ctx["offsets"])
 	out = {
 		f + "\x1f" + g: {
 			"kind": s["kind"],
@@ -602,6 +608,7 @@ def _point_source(geos, boundary_on, params):
 def _guard_stats(geos, start, end, boundary_on, offset=None):
 	"""{(farm, guard id): stats} for every farm in `geos`: distance, time,
 	patrols, grid cells and - when `offset` is given - the swept corridor.
+	`offset` is metres for every farm, or {farm: metres}.
 
 	One pass: the database picks the window's points (the boundary tests,
 	the expensive part) and works out each step from the previous fix of the
@@ -681,10 +688,18 @@ def _guard_stats(geos, start, end, boundary_on, offset=None):
 	for (farm, g), walks in tracks.items():
 		if farm not in farms_m:
 			farms_m[farm] = patrol_sweep.decode(frames[farm]["farm"])
-		swept = patrol_sweep.corridor(walks, offset, farms_m[farm])
+		off = offset.get(farm) if isinstance(offset, dict) else offset
+		if not off:
+			continue
+		swept = patrol_sweep.corridor(walks, off, farms_m[farm])
 		if swept is not None:
 			out[(farm, g)]["sweeps"].append(swept)
 	return out
+
+def _one_offset(ctx, farms):
+	values = {ctx["offsets"].get(f, ctx["offset"]) for f in farms} or {ctx["offset"]}
+	return values.pop() if len(values) == 1 else None
+
 
 def _force_index(name):
 	if frappe.db.db_type == "mariadb" and frappe.db.has_index("tabPatrol GPS Log", name):

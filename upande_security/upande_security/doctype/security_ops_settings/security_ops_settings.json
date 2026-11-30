@@ -77,6 +77,7 @@
   "coverage_boundary_tolerance_m",
   "guard_ranking_section",
   "coverage_sweep_offset_m",
+  "farm_sweep_offsets",
   "playback_section",
   "playback_include_on_duty",
   "playback_col",
@@ -566,8 +567,15 @@
    "default": "100",
    "fieldname": "coverage_sweep_offset_m",
    "fieldtype": "Int",
-   "label": "Patrol Sweep Offset (meters)",
-   "description": "How far either side of a guard's walked path counts as patrolled. The area patrolled is this corridor along every counted step, inside the farm's boundary, overlap counted once. 0 or blank uses 100 m; maximum 500 m. Changing it recalculates the ranking."
+   "label": "Default Patrol Sweep Offset (meters)",
+   "description": "How far either side of a guard's walked path counts as patrolled, on every farm not listed below. The area patrolled is this corridor along every counted step, inside the farm's boundary, overlap counted once. 0 or blank uses 100 m; maximum 500 m. Changing it recalculates the ranking."
+  },
+  {
+   "fieldname": "farm_sweep_offsets",
+   "fieldtype": "Table",
+   "label": "Sweep Offset per Farm",
+   "options": "Patrol Sweep Offset",
+   "description": "Set a different offset for a farm - for example narrower on a small farm. Farms not listed use the default above."
   },
   {
    "fieldname": "playback_section",
@@ -884,7 +892,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-30 17:49:13.087016",
+ "modified": "2026-11-30 19:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",
