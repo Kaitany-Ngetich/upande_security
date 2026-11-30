@@ -5,7 +5,9 @@
 
 import datetime
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+
+import frappe
 
 from shapely.geometry import box
 
@@ -122,3 +124,72 @@ class TestSafety(unittest.TestCase):
 		by = self.rank({"shifts": 10, "incidents": [_inc("Theft")]}, {"shifts": 2, "incidents": [_inc("Theft")]})
 		# a: 0.5 + 0.3 + 0.2 * (1 - 0.1 / 0.5) = 0.96; b: 0.8
 		self.assertEqual(by, {"a": 96.0, "b": 80.0})
+
+
+class TestDayStart(unittest.TestCase):
+	def day_start(self, stored):
+		db = MagicMock()
+		db.get_single_value.return_value = stored
+		with patch.object(frappe.local, "db", db, create=True):
+			return pr.day_start()
+
+	def test_midnight_is_honoured(self):
+		# A Time field holding 00:00 comes back as timedelta(0), which is falsy.
+		self.assertEqual(self.day_start(datetime.timedelta(0)), datetime.time(0, 0))
+
+	def test_unset_falls_back_to_six(self):
+		self.assertEqual(self.day_start(None), pr.DEFAULT_DAY_START)
+		self.assertEqual(self.day_start(datetime.timedelta(hours=7)), datetime.time(7, 0))
+
+
+class _Cache(dict):
+	def get_value(self, key):
+		return self.get(key)
+
+	def set_value(self, key, value, expires_in_sec=None):
+		self[key] = value
+
+
+class TestWindowCache(unittest.TestCase):
+	"""Whole days and the part days at a period's ends are both worked out
+	once, then read from the cache."""
+
+	def test_part_days_are_cached(self):
+		ctx = {"config": "c", "geos": [], "boundary_on": True, "offset": 100}
+		calls = []
+
+		def guard_stats(geos, start, end, boundary_on, offset=None):
+			calls.append((start, end))
+			s = pr._empty_stats("External Guard")
+			s["points"] = 1
+			return {("Farm A", "G1"): s}
+
+		start = datetime.datetime(2026, 11, 20, 6, 0)
+		end = datetime.datetime(2026, 11, 23, 6, 0)
+		with patch("frappe.cache", _Cache(), create=True), \
+				patch("frappe.utils.getdate", side_effect=lambda d=None: datetime.date(2026, 11, 30) if d is None else datetime.date.fromisoformat(str(d)[:10])), \
+				patch.object(pr, "_guard_stats", side_effect=guard_stats):
+			first = pr._window_stats(ctx, start, end, {"Farm A"})
+			second = pr._window_stats(ctx, start, end, {"Farm A"})
+		# 20th 06:00-24:00, 21st and 22nd whole, 23rd 00:00-06:00
+		self.assertEqual(calls, [
+			("2026-11-20 06:00:00", "2026-11-20 23:59:59"),
+			("2026-11-21 00:00:00", "2026-11-21 23:59:59"),
+			("2026-11-22 00:00:00", "2026-11-22 23:59:59"),
+			("2026-11-23 00:00:00", "2026-11-23 05:59:59"),
+		])
+		self.assertEqual(first[("Farm A", "G1")]["points"], 4)
+		self.assertEqual(second[("Farm A", "G1")]["points"], 4)
+
+
+class TestPointSource(unittest.TestCase):
+	def test_each_boundary_is_parsed_once(self):
+		geos = [
+			{"farm": f, "area": n + 1, "on": {"wkt": "POLYGON((0 0,1 0,1 1,0 0))", "bbox": [0, 0, 1, 1]}}
+			for n, f in enumerate(["Farm A", "Farm B"])
+		]
+		with patch.object(pr, "_force_index", return_value=""):
+			sql = pr._point_source(geos, True, {})
+		self.assertEqual(sql.count("st_geomfromtext"), 2)
+		self.assertIn("cross join (select st_geomfromtext(%(wkt_0)s) as b0, st_geomfromtext(%(wkt_1)s) as b1) fb", sql)
+		self.assertIn("st_contains(fb.b0,", sql)
