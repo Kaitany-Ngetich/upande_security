@@ -102,8 +102,12 @@ def day_start():
 	Starts At, 06:00 unless a site changes it. Every period runs from this
 	time to the same time, so a night shift is one day, not two halves."""
 	value = frappe.db.get_single_value("Security Ops Settings", "security_day_starts_at")
+	# Midnight comes back as timedelta(0), which is falsy - test for "not
+	# set", not for truth, or a day starting at 00:00 silently runs from 06:00.
+	if value is None or value == "":
+		return DEFAULT_DAY_START
 	try:
-		return frappe.utils.get_time(value) if value else DEFAULT_DAY_START
+		return frappe.utils.get_time(value)
 	except Exception:
 		return DEFAULT_DAY_START
 
@@ -201,9 +205,9 @@ def _merge(st, d):
 
 
 def _window_stats(ctx, start, end, in_scope):
-	"""{(farm, guard): stats} for start <= time < end. Whole calendar days
-	inside the window come from the day cache; the part days at either end
-	are worked out live."""
+	"""{(farm, guard): stats} for start <= time < end, put together from
+	calendar days: whole days and the part days at either end (a security
+	day that does not start at midnight) both come from the day cache."""
 	stats = {}
 	d = start.date()
 	while datetime.datetime.combine(d, datetime.time.min) < end:
@@ -213,9 +217,10 @@ def _window_stats(ctx, start, end, in_scope):
 		if a == day_from and b == day_to:
 			pieces = ((tuple(k.split("\x1f", 1)), v) for k, v in _day_stats(d, ctx).items())
 		elif a < b:
-			pieces = _guard_stats(
-				ctx["geos"], str(a), str(b - datetime.timedelta(seconds=1)), ctx["boundary_on"], ctx["offset"]
-			).items()
+			# A part day was worked out live on every request: with 06:00
+			# security days that is two of them per period, each costing
+			# about as much as a whole day. Cached like whole days instead.
+			pieces = ((tuple(k.split("\x1f", 1)), v) for k, v in _day_stats(d, ctx, a, b).items())
 		else:
 			pieces = ()
 		for (f, gid), piece in pieces:
@@ -427,7 +432,7 @@ def _day_key(day, ctx):
 	return f"upande_security:ranking_day:{ctx['config']}:{frappe.utils.getdate(day)}"
 
 
-def _day_stats(day, ctx):
+def _day_stats(day, ctx, start=None, end=None):
 	"""{"farm\\x1fguard": {kind, points, metres, seconds, patrols, cells,
 	first, last}} for one calendar day, every farm - from the cache when
 	this day was worked out before under the same boundaries and settings.
@@ -436,13 +441,21 @@ def _day_stats(day, ctx):
 	per day, not once per request: "This month" re-read every day of the
 	month on every click otherwise. Patrols are kept as ids, not counts, so
 	a night patrol across midnight is still one patrol; the one step that
-	crosses midnight is the only thing lost by the split."""
+	crosses midnight is the only thing lost by the split.
+
+	`start` / `end` (datetimes on `day`, end exclusive) ask for only that
+	part of the day - the ends of a period whose security day does not start
+	at midnight - cached under their own key."""
 	day = frappe.utils.getdate(day)
 	key = _day_key(day, ctx)
+	frm, to = f"{day} 00:00:00", f"{day} 23:59:59"
+	if start is not None:
+		key += f":{start:%H%M%S}-{end:%H%M%S}"
+		frm, to = str(start), str(end - datetime.timedelta(seconds=1))
 	cached = frappe.cache.get_value(key)
 	if cached is not None:
 		return cached
-	raw = _guard_stats(ctx["geos"], f"{day} 00:00:00", f"{day} 23:59:59", ctx["boundary_on"], ctx["offset"])
+	raw = _guard_stats(ctx["geos"], frm, to, ctx["boundary_on"], ctx["offset"])
 	out = {
 		f + "\x1f" + g: {
 			"kind": s["kind"],
@@ -561,7 +574,7 @@ def _point_source(geos, boundary_on, params):
 	)
 	branches = []
 	if shaped:
-		boxes, cases = [], []
+		boxes, cases, shapes = [], [], []
 		for n, g in enumerate(shaped):
 			a = g["on" if boundary_on else "off"]
 			x0, y0, x1, y1 = a["bbox"]
@@ -571,17 +584,23 @@ def _point_source(geos, boundary_on, params):
 				f" and longitude + 0 between %(x0_{n})s and %(x1_{n})s)"
 			)
 			boxes.append(box)
+			shapes.append(f"st_geomfromtext(%(wkt_{n})s) as b{n}")
 			cases.append(
-				f"when {box} and st_contains(st_geomfromtext(%(wkt_{n})s), point(longitude + 0, latitude + 0))"
+				f"when {box} and st_contains(fb.b{n}, point(longitude + 0, latitude + 0))"
 				f" then %(farm_{n})s"
 			)
 		where = list(_POINT_WHERE) + ["(" + " or ".join(boxes) + ")"]
 		if not boundary_on:
 			where.append("ifnull(farm, '') = ''")
 		force = _force_index("captured_at_coverage_mode")
+		# The boundaries are parsed once, in a one-row table joined to every
+		# point. Written inline in the CASE, st_geomfromtext re-parsed each
+		# farm's WKT for every point tested: ~3x the time of the whole query
+		# (a day at Kaitet, ~190k points: 22 s -> 7 s).
 		branches.append(
 			f"select * from (select case {' '.join(cases)} end as farm_hit, {cols}"
-			f" from `tabPatrol GPS Log`{force} where {' and '.join(where)}) located"
+			f" from `tabPatrol GPS Log`{force} cross join (select {', '.join(shapes)}) fb"
+			f" where {' and '.join(where)}) located"
 			" where farm_hit is not null"
 		)
 	if saved_farms:
