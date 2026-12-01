@@ -4147,12 +4147,8 @@ def get_today_attendance(employee=None):
 				found = {
 					"name": m["name"],
 					"employee": m["employee"],
-					"in_time": str(m["movement_date"]) + " " + str(m["time_in"])
-					if m["time_in"]
-					else None,
-					"out_time": str(m["movement_date"]) + " " + str(m["time_out"])
-					if m["time_out"]
-					else None,
+					"in_time": _stamp(m["movement_date"], m["time_in"]),
+					"out_time": _stamp(m["movement_date"], m["time_out"]),
 					"status": "Movement",
 					"attendance_date": m["movement_date"],
 					"custom_temp_exit_time": None,
@@ -4162,6 +4158,18 @@ def get_today_attendance(employee=None):
 	except Exception as e:
 		frappe.log_error("get_today_attendance", str(e))
 		return {"error": str(e)}
+
+
+def _stamp(day, clock):
+	"""A Gate Movement's date and clock time as "YYYY-MM-DD HH:MM:SS".
+
+	A Time field comes back as a timedelta, and str() of one before 10:00 is
+	"9:56:11.542391" - no leading zero. Browsers cannot parse
+	"2026-12-01 9:56:11", so the dashboards dropped or garbled every
+	movement logged before ten in the morning."""
+	if not clock or not day:
+		return None
+	return f"{frappe.utils.getdate(day)} {frappe.utils.get_time(clock).strftime('%H:%M:%S')}"
 
 
 def _permitted(doctype, **kwargs):
@@ -4228,9 +4236,7 @@ def list_checked_in_staff():
 					"employee": m["employee"],
 					"employee_name": m["employee_name"],
 					"department": "",
-					"in_time": str(m["movement_date"]) + " " + str(m["time_in"])
-					if m["time_in"]
-					else None,
+					"in_time": _stamp(m["movement_date"], m["time_in"]),
 					"custom_temp_exit_time": None,
 					"docstatus": 1,
 				}
@@ -4286,8 +4292,8 @@ def list_today_staff_attendance():
 		for m in mv_rows:
 			# time_in/time_out are clock times on a dated row, so they only
 			# become timestamps when paired with movement_date.
-			in_stamp = str(m["movement_date"]) + " " + str(m["time_in"]) if m["time_in"] else None
-			out_stamp = str(m["movement_date"]) + " " + str(m["time_out"]) if m["time_out"] else None
+			in_stamp = _stamp(m["movement_date"], m["time_in"])
+			out_stamp = _stamp(m["movement_date"], m["time_out"])
 			rows.append(
 				{
 					"name": m["name"],
@@ -4582,7 +4588,7 @@ def staff_gate_checkout(attendance_name=None, exit_gate=None, sticker=None):
 			working_hours = None
 			if movement.time_in and movement.movement_date:
 				try:
-					in_stamp = str(movement.movement_date) + " " + str(movement.time_in)
+					in_stamp = _stamp(movement.movement_date, movement.time_in)
 					delta = now_dt - frappe.utils.get_datetime(in_stamp)
 					working_hours = round(delta.total_seconds() / 3600, 2)
 				except Exception:
@@ -4721,12 +4727,8 @@ def list_staff_movements(from_date=None, to_date=None):
 			limit_page_length=0,
 		):
 			day = str(m["movement_date"] or "")
-			in_stamp = None
-			if m["time_in"]:
-				in_stamp = day + " " + str(m["time_in"])
-			out_stamp = None
-			if m["time_out"]:
-				out_stamp = day + " " + str(m["time_out"])
+			in_stamp = _stamp(m["movement_date"], m["time_in"])
+			out_stamp = _stamp(m["movement_date"], m["time_out"])
 			rows.append(
 				{
 					"name": m["name"],
