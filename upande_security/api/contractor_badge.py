@@ -68,7 +68,8 @@ def _visit(appointment):
 	appt = frappe.db.get_value(
 		"Appointment",
 		appointment,
-		["name", "custom_visitor_type", "custom_contractor_ref", "custom_company", "custom_expected_exit", "customer_name"],
+		["name", "custom_visitor_type", "custom_contractor_ref", "custom_company", "custom_expected_exit", "customer_name",
+			"workflow_state"],
 		as_dict=True,
 	)
 	if not appt:
@@ -114,8 +115,26 @@ def _issued_on(appt):
 	)
 
 
+# Badges go out once the host has approved the visit (or it is already in):
+# book -> host approves -> guard issues the badges -> check in.
+_BADGE_STATES = ("Approved by Host", "Approved by Secretary", "Visitor Checked In", "Open", "")
+
+
+def _require_approved(appt):
+	if frappe.db.get_single_value("Security Ops Settings", "feature_visitor_approval_workflow") == 0:
+		return
+	if (appt.workflow_state or "") not in _BADGE_STATES:
+		frappe.throw(
+			_("This visit is {0}. Issue badges once the host has approved it.").format(appt.workflow_state)
+		)
+
+
 def _assign(badge, appt, holder_name, holder_id_number=None, valid_until=None):
 	"""Give one pool badge to one crew member of this visit."""
+	# One badge per person per visit: a second one is a card nobody returns.
+	for held in _issued_on(appt):
+		if held.name != badge.name and (held.holder_name or "").casefold() == holder_name.casefold():
+			frappe.throw(_("{0} already has badge {1} on this visit.").format(holder_name, held.badge_number))
 	if badge.status == "Lost":
 		frappe.throw(_("Badge {0} is marked Lost.").format(badge.badge_number))
 	if badge.status == "Issued" and (badge.holder_name or "").casefold() != holder_name.casefold():
@@ -145,6 +164,7 @@ def issue_contractor_badge(appointment, badge_number, holder_name, holder_id_num
 	if not holder_name:
 		frappe.throw(_("Who is the badge for?"))
 	appt = _visit(appointment)
+	_require_approved(appt)
 	company = _visit_company(appt)
 	if not company:
 		frappe.throw(_("Could not tell which company's badges to use for this visit."))
@@ -166,6 +186,7 @@ def issue_badges_to_crew(appointment):
 	numbered Available contractor badge of the company. Returns who got
 	which number, and how many are still without one if the pool ran out."""
 	appt = _visit(appointment)
+	_require_approved(appt)
 	company = _visit_company(appt)
 	if not company:
 		frappe.throw(_("Could not tell which company's badges to use for this visit."))

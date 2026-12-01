@@ -139,6 +139,58 @@ def search_receiving_for_gate(reference):
 
 
 @frappe.whitelist()
+def supplier_matches(query=None):
+	"""Type-ahead for the receiving check: active suppliers whose name starts
+	with what the guard typed (then those that only contain it), each with
+	how many open Purchase Orders it has - so the guard picks the right
+	supplier instead of the server guessing the first name that matches."""
+	require_feature("feature_gate_receiving")
+	query = (query or "").strip()
+	if len(query) < 2:
+		return []
+	esc = query.replace("%", "").replace("_", "\\_")
+	rows = frappe.db.sql(
+		"""
+		SELECT s.name AS supplier, s.supplier_name,
+			(SELECT COUNT(*) FROM `tabPurchase Order` po
+			 WHERE po.supplier = s.name AND po.docstatus = 1 AND po.status IN %(statuses)s) AS open_pos
+		FROM `tabSupplier` s
+		WHERE s.disabled = 0 AND (s.supplier_name LIKE %(contains)s OR s.name LIKE %(contains)s)
+		ORDER BY (s.supplier_name LIKE %(starts)s OR s.name LIKE %(starts)s) DESC,
+			open_pos DESC, s.supplier_name ASC
+		LIMIT 20
+		""",
+		{"statuses": AUTHORIZED_PO_STATUSES, "contains": "%" + esc + "%", "starts": esc + "%"},
+		as_dict=True,
+	)
+	for r in rows:
+		r["open_pos"] = int(r.open_pos or 0)
+	return rows
+
+
+@frappe.whitelist()
+def supplier_purchase_orders(supplier=None):
+	"""Every open (authorised) Purchase Order of one supplier, newest first,
+	with what is still to be delivered on each - the guard matches the
+	goods on the truck to the right PO."""
+	require_feature("feature_gate_receiving")
+	if not supplier:
+		return []
+	pos = frappe.get_all(
+		"Purchase Order",
+		filters={"supplier": supplier, "docstatus": 1, "status": ["in", list(AUTHORIZED_PO_STATUSES)]},
+		fields=["name", "supplier_name", "status", "transaction_date", "schedule_date", "company"],
+		order_by="transaction_date desc, creation desc",
+		limit=50,
+	)
+	for po in pos:
+		po["transaction_date"] = str(po.transaction_date) if po.transaction_date else None
+		po["schedule_date"] = str(po.schedule_date) if po.schedule_date else None
+		po["items_summary"] = _build_items_summary(po.name)
+	return pos
+
+
+@frappe.whitelist()
 def search_receiving_by_supplier_badge(reference):
 	"""Guard scans a Supplier Badge's QR instead of typing a PO number.
 	Unlike search_receiving_for_gate (which resolves to that supplier's
