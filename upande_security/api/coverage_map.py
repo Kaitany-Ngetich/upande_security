@@ -2,14 +2,18 @@
 # For license information, please see license.txt
 
 """Patrol coverage maps for the security report: one picture per farm of the
-Patrol Map's grid cells, each filled by when a guard was last in it on the
-dashboard's green-to-dark-red colour ramp, inside the farm's boundary. The
-caption's hectares are the ranking's swept ground (patrol_sweep), not these
-cells. Built only from the report window's pings (a day,
+Patrol Map's smooth coverage surface - every few metres coloured by when a
+guard was last near it, blending from one spot to the next like an NDVI
+raster rather than in 50 m blocks - on the dashboard's green-to-dark-red
+colour ramp, inside the farm's boundary. The caption's hectares are the
+ranking's swept ground (patrol_sweep), not this surface. Built only from the report window's pings (a day,
 a night, a week), as of the window's end, and the ramp spans that window:
 dark green is patrolled at its end, orange at its start, and dark red is
-kept for ground nobody patrolled in it. Drawn server-side with matplotlib
-into a PNG, so the PDF needs no map tiles or network."""
+kept for ground nobody patrolled in it. The farm's Map Features
+(greenhouses, roads, fences...) are drawn over the cells in the patrol
+map's colours, so a reader can tell where on the farm a gap is. Drawn
+server-side with matplotlib into a PNG, so the PDF needs no map tiles or
+network."""
 
 import base64
 import io
@@ -58,7 +62,58 @@ def _cell_polygons(geometry):
 	return [[(c[0], c[1]) for c in p[0]] for p in polys if p]
 
 
-def _draw(poly, surface, start, end, cells=None, stale_hours=None):
+def _draw_features(ax, features):
+	"""The farm's Map Features over the coverage cells: an area as a light
+	fill with its outline, a line as a stroke, a spot as a dot. Returns
+	{type: colour} for the legend, in the order first drawn."""
+	from matplotlib import patheffects
+	from matplotlib.collections import LineCollection, PolyCollection
+
+	# A thin white halo under every outline and line, so a green greenhouse
+	# still reads over a green (patrolled) cell.
+	def halo(width):
+		return [patheffects.withStroke(linewidth=width + 1.8, foreground="white", alpha=0.85)]
+
+	seen = {}
+	areas, area_cols, lines, line_cols, dots = [], [], [], [], []
+	for f in features:
+		seen.setdefault(f.feature_type, f.colour)
+		for s in f.shapes:
+			g = (s or {}).get("geometry") or {}
+			t, c = g.get("type"), g.get("coordinates")
+			if not c:
+				continue
+			if t in ("Polygon", "MultiPolygon"):
+				for p in (c if t == "MultiPolygon" else [c]):
+					if p and len(p[0]) >= 3:
+						areas.append([(x[0], x[1]) for x in p[0]])
+						area_cols.append(f.colour)
+			elif t in ("LineString", "MultiLineString"):
+				for ln in (c if t == "MultiLineString" else [c]):
+					if len(ln) >= 2:
+						lines.append([(x[0], x[1]) for x in ln])
+						line_cols.append(f.colour)
+			elif t in ("Point", "MultiPoint"):
+				for pt in (c if t == "MultiPoint" else [c]):
+					dots.append((pt[0], pt[1], f.colour))
+	if areas:
+		from matplotlib.colors import to_rgba
+
+		# The halo as its own white outline: a stroke path effect would fill
+		# the area a second time and hide the cells under it.
+		ax.add_collection(PolyCollection(areas, facecolors="none", edgecolors=(1, 1, 1, 0.85), linewidths=2.7,
+			zorder=3))
+		ax.add_collection(PolyCollection(areas, facecolors=[to_rgba(c, 0.18) for c in area_cols],
+			edgecolors=area_cols, linewidths=0.9, zorder=3))
+	if lines:
+		ax.add_collection(LineCollection(lines, colors=line_cols, linewidths=1.6, zorder=4, path_effects=halo(1.6)))
+	if dots:
+		ax.scatter([d[0] for d in dots], [d[1] for d in dots], s=14, c=[d[2] for d in dots],
+			edgecolors="white", linewidths=0.6, zorder=5)
+	return seen
+
+
+def _draw(poly, surface, start, end, cells=None, stale_hours=None, features=None):
 	import matplotlib
 
 	matplotlib.use("Agg")
@@ -78,6 +133,8 @@ def _draw(poly, surface, start, end, cells=None, stale_hours=None):
 		fh, fw = MAX_SIDE_IN, max(2.5, MAX_SIDE_IN * w_m / h_m)
 
 	bar_in = 0.6
+	legend_in = 0.32 if features else 0
+	bar_in += legend_in
 	fig = Figure(figsize=(fw, fh + bar_in), dpi=DPI)
 	ax = fig.add_axes([0, bar_in / (fh + bar_in), 1, fh / (fh + bar_in)])
 	if cells is not None:
@@ -100,11 +157,25 @@ def _draw(poly, surface, start, end, cells=None, stale_hours=None):
 		nx, ny = surface["width"], surface["height"]
 		raw = np.frombuffer(zlib.decompress(base64.b64decode(surface["data"])), dtype=np.uint8).reshape(ny, nx)
 		values = np.ma.masked_equal(raw, 255).astype(float) / 254.0
-		ax.imshow(values, cmap=cmap, vmin=0, vmax=1, extent=(west, east, south, north),
+		im = ax.imshow(values, cmap=cmap, vmin=0, vmax=1, extent=(west, east, south, north),
 			interpolation="bilinear", origin="upper")
+		# Cut along the boundary itself, not the raster's pixel staircase.
+		from matplotlib.patches import PathPatch
+		from matplotlib.path import Path
+
+		rings = _rings(poly)
+		if rings:
+			verts, codes = [], []
+			for ring in rings:
+				verts += ring
+				codes += [Path.MOVETO] + [Path.LINETO] * (len(ring) - 2) + [Path.CLOSEPOLY]
+			clip = PathPatch(Path(verts, codes), transform=ax.transData, facecolor="none", edgecolor="none")
+			ax.add_patch(clip)
+			im.set_clip_path(clip)
+	kinds = _draw_features(ax, features) if features else {}
 	for ring in _rings(poly):
 		xs, ys = zip(*ring)
-		ax.plot(xs, ys, color=OUTLINE, linewidth=1.2)
+		ax.plot(xs, ys, color=OUTLINE, linewidth=1.2, zorder=6)
 	pad_x, pad_y = (east - west) * 0.02, (north - south) * 0.02
 	ax.set_xlim(west - pad_x, east + pad_x)
 	ax.set_ylim(south - pad_y, north + pad_y)
@@ -122,6 +193,13 @@ def _draw(poly, surface, start, end, cells=None, stale_hours=None):
 	cax.tick_params(length=0, pad=2)
 	for spine in cax.spines.values():
 		spine.set_visible(False)
+	if kinds:
+		# What each colour on the map is, one swatch per feature type.
+		from matplotlib.patches import Patch
+
+		fig.legend(handles=[Patch(facecolor=c, edgecolor=c, label=k) for k, c in kinds.items()],
+			loc="lower center", bbox_to_anchor=(0.5, (0.6 * 0.98) / (fh + bar_in)), ncol=min(len(kinds), 6),
+			fontsize=7, frameon=False, handlelength=1.2, handleheight=0.8, columnspacing=1.2)
 
 	buf = io.BytesIO()
 	fig.savefig(buf, format="png", dpi=DPI, facecolor="white")
@@ -162,7 +240,17 @@ def farm_coverage_maps(farms, start, end, farm_rows=None):
 				minx, miny, maxx, maxy = poly.bounds
 				m.area_ha = round(poly.area * 111320 * math.cos(math.radians((miny + maxy) / 2)) * 110540 / 10000, 2)
 			try:
-				m.image = _draw(poly, data["surface"], start, end, cells=data.get("cells"), stale_hours=stale_h)
+				from upande_security.api.map_features import farm_features
+
+				features = farm_features(farm)
+			except Exception:
+				# The features are a guide, not the point - never lose the map over them.
+				frappe.log_error(f"Map features for {farm}'s coverage map failed")
+				features = None
+			try:
+				# The smooth surface, not the 50 m cells: coverage fades from a
+				# patrol path outwards instead of changing at each cell's edge.
+				m.image = _draw(poly, data["surface"], start, end, stale_hours=stale_h, features=features)
 			except Exception:
 				frappe.log_error(f"Coverage map for {farm} failed")
 				m.error = "The map could not be drawn."

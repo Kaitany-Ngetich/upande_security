@@ -80,6 +80,27 @@ def get_map_features(farm=None):
 	return {"success": True, "features": out}
 
 
+def farm_features(farm):
+	"""[{feature_type, colour, shapes}] - one farm's active features with the
+	patrol map's colours, for pictures drawn on the server (the security
+	report's coverage map). Not filtered by user: the report has already
+	decided which farms its reader may see."""
+	if not farm or not frappe.db.table_exists("Farm Map Feature"):
+		return []
+	out = []
+	for r in frappe.get_all(
+		"Farm Map Feature",
+		filters={"farm": farm, "active": 1},
+		fields=["feature_type", "colour", "location"],
+		order_by="feature_name asc",
+	):
+		shapes = _shapes(r.location)
+		if shapes:
+			colour = r.colour or (TYPE_STYLE.get(r.feature_type) or TYPE_STYLE["Other"])[0]
+			out.append(frappe._dict(feature_type=r.feature_type or "Other", colour=colour, shapes=shapes))
+	return out
+
+
 @frappe.whitelist()
 def farm_centre(farm):
 	"""{lat, lng, zoom} - the middle of the farm's boundary, so the drawing
