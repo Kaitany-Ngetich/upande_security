@@ -274,8 +274,8 @@
   <p style="font-size:10px;color:{{ HINT }};line-height:1.5;margin:4px 0 0">
     Score (0–100) = {{ pct(w.coverage) }} coverage + {{ pct(w.distance) }} distance + {{ pct(w.scans) }} valid checkpoint scans + {{ pct(w.safety) }} safety,
     each against the best guard on the same farm. Area patrolled is the ground within {% if d.sweep_offset_m %}{{ d.sweep_offset_m }} m{% else %}each farm's sweep offset{% endif %} either side of
-    each guard's walked path, inside the farm - overlap counted once for the farm; the rest is not patrolled. The map shades the
-    farm every few metres by when a guard was last nearby, fading out from each walked path.
+    each guard's walked path, inside the farm - overlap counted once for the farm; the rest is not patrolled. The map colours that same
+    corridor by when a guard was last there, softening at its edge; the rest is dark red.
   </p>
   {%- endif %}
   {%- elif r.ranking %}

@@ -44,6 +44,22 @@ W_PER_DEG_LNG = 111320
 W_PER_DEG_LAT = 110540
 
 
+# The outer share of the sweep corridor over which the surface softens from
+# a patrol's colour to not patrolled, so the corridor has a smooth edge.
+EDGE_FEATHER = 0.3
+
+
+def _sweep_radius(farm):
+	"""The farm's Patrol Sweep Offset in metres (its own row in Security Ops
+	Settings, else the default), or None if it can't be read."""
+	try:
+		from upande_security.api.patrol_sweep import farm_offsets, offset_m
+
+		return int(farm_offsets().get(farm) or offset_m())
+	except Exception:
+		return None
+
+
 def _coverage_settings():
 	s = frappe.get_single("Security Ops Settings")
 	width = int(s.coverage_grid_cell_width_m or 50)
@@ -203,6 +219,11 @@ def get_patrol_coverage_grid(
 		frappe.throw(_("You do not have permission to view {0}.").format(farm), frappe.PermissionError)
 
 	cell_width_m, cell_height_m, fresh_hours, stale_hours, radius_m = _coverage_settings()
+	# The surface spreads over the farm's Patrol Sweep Offset - the same
+	# corridor either side of a guard's path that the patrolled hectares
+	# count - so the map and the figures describe the same ground. The old
+	# Influence Radius setting is kept only as a fallback.
+	radius_m = _sweep_radius(farm) or radius_m
 	if (
 		isinstance(ramp_hours, (tuple, list)) and len(ramp_hours) == 2
 		and all(isinstance(h, (int, float)) for h in ramp_hours) and 0 <= ramp_hours[0] < ramp_hours[1]
@@ -216,6 +237,7 @@ def get_patrol_coverage_grid(
 		"fresh_hours": fresh_hours,
 		"stale_hours": stale_hours,
 		"influence_radius_m": radius_m,
+		"sweep_offset_m": radius_m,
 	}
 
 	try:
@@ -314,6 +336,7 @@ def get_patrol_coverage_grid(
 
 	E = np.full((NY, NX), np.inf, dtype=np.float64)
 	rpx = int(math.ceil(radius_m / px_m))
+	core_m = radius_m * (1 - EDGE_FEATHER)
 	minx, miny, maxx, maxy = poly.bounds
 	pad_x, pad_y = radius_m / mx, radius_m / my
 	area = boundary_filter_area(farm, poly)
@@ -350,7 +373,10 @@ def get_patrol_coverage_grid(
 		if c0 >= c1 or r0 >= r1:
 			continue
 		dist = np.hypot(xs[c0:c1][None, :] - x, ys[r0:r1][:, None] - y)
-		eff = np.where(dist <= radius_m, age + (dist / radius_m) * span, np.inf)
+		# Full colour across the corridor, softening over its outer part
+		# into not patrolled: smooth, but as wide as the hectares count.
+		fade = np.clip((dist - core_m) / (radius_m - core_m), 0.0, 1.0)
+		eff = np.where(dist <= radius_m, age + fade * span, np.inf)
 		np.minimum(E[r0:r1, c0:c1], eff, out=E[r0:r1, c0:c1])
 
 	T = np.clip((E - fresh_hours) / span, 0.0, 1.0)
