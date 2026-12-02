@@ -86,6 +86,17 @@ GATE_APP_BARE_PATHS = (
 	"update_security_ops_settings",
 	"update_shift_assignment",
 	"update_supplier_badge",
+	# Patrol map, ranking and messages screens.
+	"farm_boundary_shapes",
+	"get_messages",
+	"guard_ranking",
+	"list_conversations",
+	"mark_conversation_read",
+	"message_contacts",
+	"message_farm_guards",
+	"patrol_playback",
+	"send_message",
+	"unread_messages",
 )
 
 #: Bare paths NOT called by the gate app: the Desk web pages, client scripts,
