@@ -254,7 +254,8 @@
     {%- if m.error %}
     <div style="font-size:12px;color:{{ MUTED }}">{{ m.error | e }}</div>
     {%- elif for_pdf and m.image %}
-    <img src="{{ m.image }}" style="width:100%;max-height:200mm;border:1px solid {{ LINE }};border-radius:8px">
+    {#- Both limits with auto sizes, so a tall farm shrinks to fit instead of being squashed to the page width. #}
+    <img src="{{ m.image }}" style="display:block;margin:0 auto;width:auto;height:auto;max-width:100%;max-height:200mm;border:1px solid {{ LINE }};border-radius:8px">
     {%- else %}
     <div style="font-size:12px;color:{{ MUTED }}">The map is in the attached PDF.</div>
     {%- endif %}
