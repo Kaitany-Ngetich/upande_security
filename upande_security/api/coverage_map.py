@@ -30,6 +30,9 @@ START_AT = 0.7
 # The Patrol Map's ramp (patrol-map COV_STOPS): 0 = patrolled, 1 = not.
 COV_STOPS = [(0, "#1a9850"), (0.25, "#a6d96a"), (0.5, "#fee08b"), (0.7, "#fdae61"), (0.86, "#d73027"), (1, "#67001f")]
 OUTLINE = "#1f1f1c"
+# The coverage is drawn at 70% so the Map Features on it stand out; the
+# legend's ramp uses the same, so its colours match the map.
+COVERAGE_ALPHA = 0.7
 MAX_SIDE_IN = 7.0
 DPI = 140
 
@@ -62,22 +65,32 @@ def _cell_polygons(geometry):
 	return [[(c[0], c[1]) for c in p[0]] for p in polys if p]
 
 
+def _dashes(dash, weight):
+	"""A Leaflet dashArray ("8 5", in px) as a matplotlib linestyle, scaled
+	by the line weight the way matplotlib scales dashes."""
+	if not dash:
+		return "-"
+	parts = [float(x) for x in str(dash).split()]
+	return (0, tuple(p / max(weight, 1) for p in parts))
+
+
 def _draw_features(ax, features):
-	"""The farm's Map Features over the coverage cells: an area as a light
-	fill with its outline, a line as a stroke, a spot as a dot. Returns
-	{type: colour} for the legend, in the order first drawn."""
-	from matplotlib import patheffects
-	from matplotlib.collections import LineCollection, PolyCollection
+	"""The farm's Map Features over the coverage: each outline or line in its
+	type's bright colour and dash over a thin dark casing, so it shows on any
+	part of the ramp; a spot as a dot. Areas are outlines only - a fill would
+	tint the coverage under it. Returns the legend handles, one per type in
+	the order first drawn."""
+	from matplotlib.collections import LineCollection
+	from matplotlib.lines import Line2D
 
-	# A thin white halo under every outline and line, so a green greenhouse
-	# still reads over a green (patrolled) cell.
-	def halo(width):
-		return [patheffects.withStroke(linewidth=width + 1.8, foreground="white", alpha=0.85)]
+	from upande_security.api.map_features import CASING
 
-	seen = {}
-	areas, area_cols, lines, line_cols, dots = [], [], [], [], []
+	handles = {}
 	for f in features:
-		seen.setdefault(f.feature_type, f.colour)
+		weight = float(f.get("weight") or 2)
+		lw = weight * 0.55  # screen px on the patrol map -> points in the picture
+		style = _dashes(f.get("dash"), weight)
+		paths, dots = [], []
 		for s in f.shapes:
 			g = (s or {}).get("geometry") or {}
 			t, c = g.get("type"), g.get("coordinates")
@@ -86,31 +99,37 @@ def _draw_features(ax, features):
 			if t in ("Polygon", "MultiPolygon"):
 				for p in (c if t == "MultiPolygon" else [c]):
 					if p and len(p[0]) >= 3:
-						areas.append([(x[0], x[1]) for x in p[0]])
-						area_cols.append(f.colour)
+						paths.append([(x[0], x[1]) for x in p[0]])
 			elif t in ("LineString", "MultiLineString"):
 				for ln in (c if t == "MultiLineString" else [c]):
 					if len(ln) >= 2:
-						lines.append([(x[0], x[1]) for x in ln])
-						line_cols.append(f.colour)
+						paths.append([(x[0], x[1]) for x in ln])
 			elif t in ("Point", "MultiPoint"):
-				for pt in (c if t == "MultiPoint" else [c]):
-					dots.append((pt[0], pt[1], f.colour))
-	if areas:
-		from matplotlib.colors import to_rgba
+				dots += [(pt[0], pt[1]) for pt in (c if t == "MultiPoint" else [c])]
+		if paths:
+			# Under a dashed line the casing shows in the gaps: lighter there,
+			# so it doesn't read as railway track.
+			ax.add_collection(LineCollection(paths, colors=CASING, linewidths=lw + 1.4,
+				alpha=0.45 if f.get("dash") else 0.8, zorder=3,
+				capstyle="round", joinstyle="round"))
+			ax.add_collection(LineCollection(paths, colors=f.colour, linewidths=lw, linestyles=style, zorder=4,
+				capstyle="butt", joinstyle="round"))
+			handles.setdefault(f.feature_type, Line2D([], [], color=f.colour, linewidth=max(lw, 1.4), linestyle=style,
+				label=f.feature_type, path_effects=_casing(lw)))
+		if dots:
+			ax.scatter([d[0] for d in dots], [d[1] for d in dots], s=22, c=f.colour, edgecolors=CASING, linewidths=0.9,
+				zorder=5)
+			handles.setdefault(f.feature_type, Line2D([], [], marker="o", linestyle="", markersize=5.5,
+				markerfacecolor=f.colour, markeredgecolor=CASING, label=f.feature_type))
+	return list(handles.values())
 
-		# The halo as its own white outline: a stroke path effect would fill
-		# the area a second time and hide the cells under it.
-		ax.add_collection(PolyCollection(areas, facecolors="none", edgecolors=(1, 1, 1, 0.85), linewidths=2.7,
-			zorder=3))
-		ax.add_collection(PolyCollection(areas, facecolors=[to_rgba(c, 0.18) for c in area_cols],
-			edgecolors=area_cols, linewidths=0.9, zorder=3))
-	if lines:
-		ax.add_collection(LineCollection(lines, colors=line_cols, linewidths=1.6, zorder=4, path_effects=halo(1.6)))
-	if dots:
-		ax.scatter([d[0] for d in dots], [d[1] for d in dots], s=14, c=[d[2] for d in dots],
-			edgecolors="white", linewidths=0.6, zorder=5)
-	return seen
+
+def _casing(lw):
+	from matplotlib import patheffects
+
+	from upande_security.api.map_features import CASING
+
+	return [patheffects.Stroke(linewidth=max(lw, 1.4) + 1.4, foreground=CASING, alpha=0.8), patheffects.Normal()]
 
 
 def _draw(poly, surface, start, end, cells=None, stale_hours=None, features=None):
@@ -158,7 +177,7 @@ def _draw(poly, surface, start, end, cells=None, stale_hours=None, features=None
 		raw = np.frombuffer(zlib.decompress(base64.b64decode(surface["data"])), dtype=np.uint8).reshape(ny, nx)
 		values = np.ma.masked_equal(raw, 255).astype(float) / 254.0
 		im = ax.imshow(values, cmap=cmap, vmin=0, vmax=1, extent=(west, east, south, north),
-			interpolation="bilinear", origin="upper")
+			interpolation="bilinear", origin="upper", alpha=COVERAGE_ALPHA)
 		# Cut along the boundary itself, not the raster's pixel staircase.
 		from matplotlib.patches import PathPatch
 		from matplotlib.path import Path
@@ -172,7 +191,7 @@ def _draw(poly, surface, start, end, cells=None, stale_hours=None, features=None
 			clip = PathPatch(Path(verts, codes), transform=ax.transData, facecolor="none", edgecolor="none")
 			ax.add_patch(clip)
 			im.set_clip_path(clip)
-	kinds = _draw_features(ax, features) if features else {}
+	handles = _draw_features(ax, features) if features else []
 	for ring in _rings(poly):
 		xs, ys = zip(*ring)
 		ax.plot(xs, ys, color=OUTLINE, linewidth=1.2, zorder=6)
@@ -184,7 +203,7 @@ def _draw(poly, surface, start, end, cells=None, stale_hours=None, features=None
 
 	# The ramp as a legend bar, labelled at both ends like the dashboard's.
 	cax = fig.add_axes([0.2, 0.32 * bar_in / (fh + bar_in), 0.6, 0.18 * bar_in / (fh + bar_in)])
-	cax.imshow(np.linspace(0, 1, 256)[None, :], cmap=cmap, aspect="auto", extent=(0, 1, 0, 1))
+	cax.imshow(np.linspace(0, 1, 256)[None, :], cmap=cmap, aspect="auto", extent=(0, 1, 0, 1), alpha=COVERAGE_ALPHA)
 	cax.set_yticks([])
 	cax.set_xticks([0, START_AT, 1])
 	hours = (frappe.utils.get_datetime(end) - frappe.utils.get_datetime(start)).total_seconds() / 3600
@@ -193,13 +212,10 @@ def _draw(poly, surface, start, end, cells=None, stale_hours=None, features=None
 	cax.tick_params(length=0, pad=2)
 	for spine in cax.spines.values():
 		spine.set_visible(False)
-	if kinds:
-		# What each colour on the map is, one swatch per feature type.
-		from matplotlib.patches import Patch
-
-		fig.legend(handles=[Patch(facecolor=c, edgecolor=c, label=k) for k, c in kinds.items()],
-			loc="lower center", bbox_to_anchor=(0.5, (0.6 * 0.98) / (fh + bar_in)), ncol=min(len(kinds), 6),
-			fontsize=7, frameon=False, handlelength=1.2, handleheight=0.8, columnspacing=1.2)
+	if handles:
+		# What each colour and line on the map is, one entry per feature type.
+		fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, (0.6 * 0.98) / (fh + bar_in)),
+			ncol=min(len(handles), 6), fontsize=7, frameon=False, handlelength=2.4, columnspacing=1.4)
 
 	buf = io.BytesIO()
 	fig.savefig(buf, format="png", dpi=DPI, facecolor="white")
