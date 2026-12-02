@@ -29,7 +29,9 @@ def generate_qr_for_sticker(doc, method=None):
 		return
 
 	png_bytes = _render_qr_png(doc.name)
-	fname = "qr-" + str(doc.name) + ".png"
+	# Its own prefix: stickers and gate badges are both named "<Company>-<n>",
+	# so a shared "qr-<name>.png" let a later badge overwrite a sticker's QR.
+	fname = "sticker-qr-" + str(doc.name) + ".png"
 
 	file_doc = frappe.get_doc(
 		{

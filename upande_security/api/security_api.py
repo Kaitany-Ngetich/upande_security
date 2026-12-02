@@ -79,6 +79,7 @@ Server Script used, so existing Error Log entries stay greppable by the
 same name.
 """
 
+import re
 import urllib.parse
 
 import frappe
@@ -7446,6 +7447,18 @@ def search_staff_vehicle_sticker(reference=None):
 
 		if not reference:
 			return {"found": False, "error": "A sticker reference is required."}
+
+		# Stickers Karen Roses-14..30 (kaitet-group) were printed with the QR of
+		# the supplier badge of the same name - a file clash, see
+		# patches/split_shared_qr_files.py. For a sticker flagged
+		# printed_badge_qr, that badge link from the staff scanner means the
+		# sticker; any other badge link is a badge, not a sticker.
+		badge_link = re.search(r"/supplier-badge\?(?:.*&)?badge=([^&#]+)", reference)
+		if badge_link:
+			name = urllib.parse.unquote(badge_link.group(1)).strip()
+			if not frappe.db.get_value("Staff Vehicle Sticker", {"name": name, "printed_badge_qr": 1}):
+				return {"found": False, "error": name + " is a supplier badge, not a staff vehicle sticker."}
+			reference = name
 
 		sticker = frappe.db.get_value(
 			"Staff Vehicle Sticker",

@@ -92,7 +92,9 @@ class GateBadge(Document):
 		file_doc = frappe.get_doc(
 			{
 				"doctype": "File",
-				"file_name": "qr-" + str(self.name) + ".png",
+				# Not "qr-<name>": staff vehicle stickers share the "<Company>-<n>"
+				# names, and the same file name made one overwrite the other's QR.
+				"file_name": "badge-qr-" + str(self.name) + ".png",
 				"attached_to_doctype": self.doctype,
 				"attached_to_name": self.name,
 				"attached_to_field": "qr_image",
