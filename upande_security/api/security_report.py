@@ -555,7 +555,7 @@ def _staff_moves(start, end, farm=None, company=None):
 		if not categories:
 			r.staff_category = None
 		elif r.party_type == "Staff" and r.employee and not r.staff_category:
-			r.staff_category = category_of(r.employment_type)
+			r.staff_category = category_of(r.employment_type, r.employee)
 		r.department = labels.get(r.department_id, r.department_id) if r.department_id else ""
 		r.kind = r.staff_category if r.party_type == "Staff" and r.staff_category else (r.party_type or "Other")
 

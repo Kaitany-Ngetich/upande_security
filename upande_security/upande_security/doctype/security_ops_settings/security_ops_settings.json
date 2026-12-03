@@ -19,6 +19,7 @@
   "staff_gate_mode_section",
   "staff_gate_modes",
   "staff_category_col",
+  "casual_employee_id_prefixes",
   "casual_employment_types",
   "unclassified_staff_category",
   "vehicle_task_section",
@@ -238,11 +239,18 @@
    "fieldtype": "Column Break"
   },
   {
+   "fieldname": "casual_employee_id_prefixes",
+   "fieldtype": "Small Text",
+   "label": "Casual Employee ID Prefixes",
+   "description": "Employee IDs that start with one of these, one per line (e.g. HR-TSK-), sign in as Casual whatever their Employment Type. Leave empty to go by Employment Type only.",
+   "depends_on": "feature_staff_categories"
+  },
+  {
    "fieldname": "casual_employment_types",
    "fieldtype": "Small Text",
    "label": "Casual Employment Types",
    "default": "Casual",
-   "description": "Employment Types (Employee > Employment Type) whose staff sign in as Casual, one per line. Casuals pick the department they work in that day at the gate; everyone else is Permanent and keeps their HR department.",
+   "description": "Employment Types (Employee > Employment Type) whose staff sign in as Casual, one per line - for staff whose ID matches no Casual Employee ID Prefix. Casuals pick the department they work in that day at the gate; everyone else is Permanent and keeps their HR department.",
    "depends_on": "feature_staff_categories"
   },
   {
@@ -956,7 +964,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 16:00:00.000000",
+ "modified": "2026-12-03 16:01:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

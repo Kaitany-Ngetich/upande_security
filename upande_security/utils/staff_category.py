@@ -1,9 +1,13 @@
 """Permanent or Casual staff at the gate, and the department they sign in under.
 
-Both kinds are Employees in HR. Which one a person is comes from their
-Employment Type: the types listed in Security Ops Settings > Casual
-Employment Types are Casual, and staff with no Employment Type count as
-Settings > "Staff with no Employment Type count as" (Permanent by default).
+Both kinds are Employees in HR. Which one a person is:
+- their Employee ID, where a site names its casuals that way: an ID that
+  starts with one of Security Ops Settings > Casual Employee ID Prefixes
+  (e.g. HR-TSK-) is Casual, whatever HR has as their Employment Type - so
+  the gate gets it right without anyone editing employee records;
+- otherwise their Employment Type: the types listed in Casual Employment
+  Types are Casual, and staff with no Employment Type count as Settings >
+  "Staff with no Employment Type count as" (Permanent by default).
 
 The department:
 - Permanent staff sign in under their HR department. When HR has none, the
@@ -20,13 +24,17 @@ PERMANENT, CASUAL = "Permanent", "Casual"
 def _settings():
 	s = frappe.get_cached_doc("Security Ops Settings")
 	types = [t.strip().lower() for t in (s.get("casual_employment_types") or "Casual").splitlines() if t.strip()]
-	return set(types), (s.get("unclassified_staff_category") or PERMANENT)
+	prefixes = [p.strip().upper() for p in (s.get("casual_employee_id_prefixes") or "").splitlines() if p.strip()]
+	return set(types), (s.get("unclassified_staff_category") or PERMANENT), prefixes
 
 
-def category_of(employment_type):
-	"""Permanent or Casual for an Employment Type (None or blank: the
+def category_of(employment_type, employee=None):
+	"""Permanent or Casual for one employee: Casual when their ID starts with
+	a Casual Employee ID Prefix, else by Employment Type (None or blank: the
 	setting for unclassified staff)."""
-	casual_types, unclassified = _settings()
+	casual_types, unclassified, prefixes = _settings()
+	if employee and prefixes and str(employee).strip().upper().startswith(tuple(prefixes)):
+		return CASUAL
 	if not (employment_type or "").strip():
 		return CASUAL if unclassified == CASUAL else PERMANENT
 	return CASUAL if employment_type.strip().lower() in casual_types else PERMANENT
@@ -65,7 +73,7 @@ def gate_rule(emp):
 	employment_type, department): {staff_category, hr_department,
 	hr_department_label, pick_department, suggested_department,
 	suggested_department_label}."""
-	category = category_of(emp.get("employment_type"))
+	category = category_of(emp.get("employment_type"), emp.get("name"))
 	hr = emp.get("department") or ""
 	if category == CASUAL:
 		suggested = last_gate_department(emp.get("name")) or hr
