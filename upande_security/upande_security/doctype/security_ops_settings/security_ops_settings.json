@@ -7,8 +7,10 @@
   "tab_gate",
   "gate_features_section",
   "feature_staff_checkin",
+  "feature_staff_categories",
   "feature_biometric_shift_checkin",
   "feature_vehicle_gate_tracking",
+  "feature_vehicle_trip_details",
   "feature_taxi_driver_checkout",
   "gate_features_col",
   "feature_passenger_names",
@@ -16,6 +18,9 @@
   "feature_gate_temp_exit",
   "staff_gate_mode_section",
   "staff_gate_modes",
+  "staff_category_col",
+  "casual_employment_types",
+  "unclassified_staff_category",
   "vehicle_task_section",
   "vehicle_task_sources",
   "dispatch_section",
@@ -152,6 +157,14 @@
    "permlevel": 1
   },
   {
+   "default": "0",
+   "fieldname": "feature_staff_categories",
+   "fieldtype": "Check",
+   "permlevel": 1,
+   "label": "Staff Categories (Permanent / Casual)",
+   "description": "Staff sign-in shows Permanent or Casual (from Employment Type, see Staff Gate Mode below) and asks for a department: casuals pick where they work that day, permanent staff keep their HR department."
+  },
+  {
    "default": "1",
    "fieldname": "feature_biometric_shift_checkin",
    "fieldtype": "Check",
@@ -164,6 +177,15 @@
    "fieldtype": "Check",
    "label": "Company Vehicle/Tractor Gate Tracking",
    "permlevel": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "feature_vehicle_trip_details",
+   "fieldtype": "Check",
+   "permlevel": 1,
+   "label": "Vehicle Trip Details (Task, Driver, Mileage)",
+   "depends_on": "feature_vehicle_gate_tracking",
+   "description": "At the gate, company vehicles leave on a task picked from the Vehicle Task Sources, with the driver and the mileage out - and come back with the mileage in."
   },
   {
    "default": "1",
@@ -208,6 +230,26 @@
    "label": "Staff Gate Mode by Company",
    "options": "Staff Gate Mode",
    "permlevel": 1
+  },
+  {
+   "fieldname": "staff_category_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "casual_employment_types",
+   "fieldtype": "Small Text",
+   "label": "Casual Employment Types",
+   "default": "Casual",
+   "description": "Employment Types (Employee > Employment Type) whose staff sign in as Casual, one per line. Casuals pick the department they work in that day at the gate; everyone else is Permanent and keeps their HR department.",
+   "depends_on": "feature_staff_categories"
+  },
+  {
+   "fieldname": "unclassified_staff_category",
+   "fieldtype": "Select",
+   "label": "Staff with no Employment Type count as",
+   "options": "Permanent\nCasual",
+   "default": "Permanent",
+   "depends_on": "feature_staff_categories"
   },
   {
    "fieldname": "vehicle_task_section",
@@ -894,7 +936,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 09:50:33.602407",
+ "modified": "2026-12-03 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

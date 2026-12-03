@@ -40,6 +40,7 @@ from upande_security.api.patrol_ranking import (
 	window_label,
 )
 from upande_security.api.security_dashboard import _farms_of_company, hidden_incident_types
+from upande_security.utils.visitor_types import DRIVE_IN_MODES
 
 # Who may email the report from the dashboard. Downloading the ranking only
 # needs what viewing it needs.
@@ -307,20 +308,103 @@ def _in_farms(expr, farms, params):
 	return f" AND {expr} IN %(farms)s"
 
 
+# How far back "most regular visitor" looks, from the end of the report.
+REGULAR_DAYS = 30
+
+
+def _department_sql(emp_alias, dep_alias):
+	"""JOIN fragment adding the department's own name (Department.name carries
+	the company abbreviation: "HR - MO")."""
+	return f" LEFT JOIN `tabDepartment` {dep_alias} ON {dep_alias}.name = {emp_alias}.department"
+
+
+def _visit_scope(farm, company, contractors, params):
+	who = "a.custom_visitor_type = 'Contractor'" if contractors else "COALESCE(a.custom_visitor_type, '') <> 'Contractor'"
+	return who + _in_farms("COALESCE(NULLIF(a.custom_farmunit, ''), a.custom_meet_with_farm)", _scope_farms(farm, company), params)
+
+
+def _is_drive_in(r):
+	"""Mode of Transport decides: On Foot is a walk-in; Vehicle, Motorcycle
+	or Taxi a drive-in."""
+	return (r.mode or "") in DRIVE_IN_MODES
+
+
+def _vehicle_cell(r):
+	"""KDW079D · white · +3 passengers (a motorcycle or taxi says so)."""
+	parts = [r.plate or ("taxi" if r.mode == "Taxi" else "no plate")]
+	if r.mode in ("Motorcycle", "Taxi") and r.plate:
+		parts.append(r.mode.lower())
+	if r.colour:
+		parts.append(r.colour.lower())
+	if r.passengers:
+		parts.append(f"+{r.passengers} passenger{'' if r.passengers == 1 else 's'}")
+	return " · ".join(parts)
+
+
+def _counted(values):
+	"""[(value, count)] most first, then alphabetical."""
+	counts = {}
+	for v in values:
+		counts[v] = counts.get(v, 0) + 1
+	return sorted(counts.items(), key=lambda x: (-x[1], x[0]))
+
+
+def _visit_totals(end, farm, company, contractors):
+	"""(visits recorded up to the end of the report, (name, visits) of the
+	most regular visitor in the REGULAR_DAYS before it, or None)."""
+	params = {"end": str(end), "since": str(frappe.utils.add_days(end, -REGULAR_DAYS))}
+	scope = _visit_scope(farm, company, contractors, params)
+	total = frappe.db.sql(
+		f"""SELECT COUNT(*) FROM `tabAppointment` a
+		WHERE {scope} AND a.custom_check_in_time IS NOT NULL AND a.custom_check_in_time < %(end)s""",
+		params,
+	)[0][0]
+	# One person: their ID number, else their phone, else their name.
+	top = frappe.db.sql(
+		f"""SELECT COALESCE(NULLIF(a.custom_id_number, ''), NULLIF(a.customer_phone_number, ''), a.customer_name) AS person,
+			COUNT(*) AS visits, MAX(a.custom_check_in_time) AS latest
+		FROM `tabAppointment` a
+		WHERE {scope} AND a.custom_check_in_time >= %(since)s AND a.custom_check_in_time < %(end)s
+		GROUP BY person HAVING COUNT(*) > 1
+		ORDER BY visits DESC, latest DESC LIMIT 1""",
+		params,
+		as_dict=True,
+	)
+	regular = None
+	if top and top[0].person:
+		t = top[0]
+		name = frappe.db.sql(
+			f"""SELECT a.customer_name FROM `tabAppointment` a
+			WHERE {scope} AND a.custom_check_in_time = %(latest)s
+			  AND COALESCE(NULLIF(a.custom_id_number, ''), NULLIF(a.customer_phone_number, ''), a.customer_name) = %(person)s
+			LIMIT 1""",
+			dict(params, latest=t.latest, person=t.person),
+		)
+		regular = ((name[0][0] if name else t.person) or t.person, t.visits)
+	return total, regular
+
+
 def _visits(start, end, farm=None, company=None, contractors=False):
 	"""Visitors (or contractors) checked in during the window at the
-	report's farms: figures, every visit with its times, and overstays."""
+	report's farms: figures, visits by type and by department visited,
+	walk-ins and drive-ins listed apart, and overstays."""
 	params = {"start": str(start), "end": str(end)}
-	who = "a.custom_visitor_type = 'Contractor'" if contractors else "COALESCE(a.custom_visitor_type, '') <> 'Contractor'"
-	farm_sql = _in_farms("COALESCE(NULLIF(a.custom_farmunit, ''), a.custom_meet_with_farm)", _scope_farms(farm, company), params)
+	scope = _visit_scope(farm, company, contractors, params)
+	# An Other Visit counts under its own kind (Service Provider, Mechanic...).
+	kind = "NULLIF(a.custom_other_visit_type, '')" if frappe.db.has_column("Appointment", "custom_other_visit_type") else "NULL"
 	rows = frappe.db.sql(
 		f"""
-		SELECT a.name, a.customer_name, a.customer_organization, a.custom_visitor_type,
-			COALESCE(NULLIF(e.employee_name, ''), a.custom_meet_with) AS host,
+		SELECT a.name, a.customer_name, a.customer_organization,
+			COALESCE({kind}, NULLIF(a.custom_visitor_type, ''), 'Visitor') AS visitor_type,
+			COALESCE(NULLIF(e.employee_name, ''), NULLIF(a.custom_meet_with_name, ''), a.custom_meet_with) AS host,
+			COALESCE(NULLIF(d.department_name, ''), e.department) AS department,
+			COALESCE(NULLIF(a.custom_visit_purpose, ''), a.customer_details) AS purpose,
+			a.custom_mode_of_transport AS mode, a.custom_vehicles_number_plate AS plate,
+			a.custom_vehicles_colour AS colour, a.custom_number_of_passengers AS passengers,
 			COALESCE(NULLIF(a.custom_farmunit, ''), a.custom_meet_with_farm) AS farm,
 			a.custom_check_in_time AS time_in, a.custom_check_out_time AS time_out, a.workflow_state
-		FROM `tabAppointment` a LEFT JOIN `tabEmployee` e ON e.name = a.custom_meet_with
-		WHERE {who}{farm_sql}
+		FROM `tabAppointment` a LEFT JOIN `tabEmployee` e ON e.name = a.custom_meet_with{_department_sql("e", "d")}
+		WHERE {scope}
 		  AND a.custom_check_in_time >= %(start)s AND a.custom_check_in_time < %(end)s
 		ORDER BY a.custom_check_in_time
 		""",
@@ -328,68 +412,167 @@ def _visits(start, end, farm=None, company=None, contractors=False):
 		as_dict=True,
 	)
 	now = frappe.utils.now_datetime()
-	out_count, mins, overstays = 0, [], []
-	table = []
+	out_count, mins, overstays, still_inside = 0, [], [], 0
+	many_farms = len({r.farm for r in rows}) > 1
+	walk, drive = [], []
 	for r in rows:
 		inside = not r.time_out and r.workflow_state == "Visitor Checked In"
+		still_inside += inside
 		if r.time_out:
 			out_count += 1
 			mins.append(frappe.utils.time_diff_in_seconds(r.time_out, r.time_in) / 60)
 		stay = frappe.utils.time_diff_in_seconds(r.time_out or now, r.time_in) / 60
 		if inside and stay > 8 * 60:
 			overstays.append({"label": f"{r.customer_name} · {r.host or '—'}", "detail": f"{_fmt_mins(stay)} inside"})
-		table.append([
-			_hhmm(r.time_in),
-			r.customer_name or "",
-			(r.customer_organization or "") if contractors else (r.host or ""),
-			r.farm or "",
-			_hhmm(r.time_out) if r.time_out else ("inside" if inside else "not recorded"),
-			_fmt_mins(stay),
-		])
+		visiting = " · ".join(x for x in (r.department, r.host) if x) or "—"
+		out = _hhmm(r.time_out) if r.time_out else ("inside" if inside else "not recorded")
+		head = [_hhmm(r.time_in)] + ([r.farm or ""] if many_farms else []) + [r.customer_name or "", r.customer_organization or ""]
+		purpose = (r.purpose or "").strip()[:60]
+		if _is_drive_in(r):
+			drive.append(head + [_vehicle_cell(r), visiting, purpose, out])
+		else:
+			walk.append(head + [visiting, purpose, out, _fmt_mins(stay)])
+
+	who = "Contractor" if contractors else "Visitor"
+	head_cols = [("In", "left")] + ([("Farm", "left")] if many_farms else []) + [(who, "left"), ("Organisation", "left")]
+	tables = []
+	for title, items, cols in (
+		("Walk-in visits", walk, [("Visiting", "left"), ("Purpose", "left"), ("Out", "left"), ("Stay", "right")]),
+		("Drive-in visits", drive, [("Vehicle", "left"), ("Visiting", "left"), ("Purpose", "left"), ("Out", "left")]),
+	):
+		tables.append({"title": title, "columns": head_cols + cols, "rows": items[:LIST_LIMIT],
+			"count": len(items), "more": max(0, len(items) - LIST_LIMIT)})
+
+	summaries = []
+	if rows:
+		if not contractors:
+			summaries.append({"title": "Visits by visitor type", "columns": [("Visitor type", "left"), ("Visits", "right")],
+				"rows": [list(x) for x in _counted(r.visitor_type for r in rows)]})
+		summaries.append({"title": "Visits by department", "columns": [("Department", "left"), ("Visits", "right")],
+			"rows": [list(x) for x in _counted(r.department or "No department" for r in rows)]})
+
+	total, regular = _visit_totals(end, farm, company, contractors)
 	return {
 		"title": SECTION_LABELS["contractors" if contractors else "visitors"],
 		"kpis": [
 			("Checked in", len(rows), None),
 			("Checked out", out_count, None),
-			("Still inside", sum(1 for t in table if t[4] == "inside"), None),
+			("Still inside", still_inside, None),
 			("Average visit", _fmt_mins(sum(mins) / len(mins)) if mins else "—", None),
 		],
-		"tables": [{
-			"title": "Contractor visits" if contractors else "Visits",
-			"columns": [("In", "left"), ("Contractor" if contractors else "Visitor", "left"),
-				("Company" if contractors else "Host", "left"), ("Farm", "left"), ("Out", "left"), ("Stay", "right")],
-			"rows": table[:LIST_LIMIT],
-			"more": max(0, len(table) - LIST_LIMIT),
-		}],
+		"kpis_more": [
+			("Walk-in", len(walk), None),
+			("Drive-in", len(drive), None),
+			("Visits to date", f"{total:,}", None),
+			(f"Most regular · {regular[1]} visits in {REGULAR_DAYS} days" if regular else "Most regular visitor",
+				regular[0] if regular else "—", None),
+		],
+		"summaries": summaries,
+		"tables": tables,
 		"watch": [{"title": "Inside more than 8 hours", "tone": "danger", "rows": overstays}] if overstays else [],
 		"empty": "No contractor visits in this period." if contractors else "No visitors in this period.",
 	}
 
 
-def _staff_moves(start, end, farm=None, company=None):
-	"""Gate movements (staff, and drivers or others logged the same way) in
-	the window at the report's farms."""
+def _staff_registered(farm=None, company=None):
+	"""Active employees in the report's scope: a farm's by their Farm, a
+	company's by their Company."""
+	filters = {"status": "Active"}
+	if farm:
+		if not frappe.get_meta("Employee").has_field("custom_farm"):
+			return None
+		filters["custom_farm"] = farm
+	elif company:
+		filters["company"] = company
+	return frappe.db.count("Employee", filters)
+
+
+def _gate_attendance(start, end, farm=None, company=None):
+	"""Staff signed in through the gate app where the company marks HR
+	Attendance instead of keeping a movement log (Security Ops Settings >
+	Staff Gate Mode) - the same shape as the Gate Movement rows."""
+	if not frappe.db.has_column("Attendance", "custom_gate_app_entry"):
+		return []
 	params = {"start": str(start), "end": str(end)}
-	farm_sql = _in_farms("m.farm", _scope_farms(farm, company), params)
-	rows = frappe.db.sql(
+	farm_sql = _in_farms("a.custom_farm", _scope_farms(farm, company), params)
+	has = lambda col: frappe.db.has_column("Attendance", col)
+	cat = "a.custom_staff_category" if has("custom_staff_category") else "NULL"
+	dept = "a.custom_gate_department" if has("custom_gate_department") else "NULL"
+	gate = "a.custom_entry_gate" if has("custom_entry_gate") else "NULL"
+	plate = "a.custom_vehicle_number_plate" if has("custom_vehicle_number_plate") else "NULL"
+	return frappe.db.sql(
 		f"""
-		SELECT m.party_type, COALESCE(NULLIF(m.employee_name, ''), m.employee, m.id_number) AS who,
-			m.farm, m.entry_gate, m.exit_gate, m.vehicle_plate,
-			TIMESTAMP(m.movement_date, m.time_in) AS time_in,
-			IF(m.time_out IS NULL, NULL, TIMESTAMP(m.movement_date, m.time_out)) AS time_out
-		FROM `tabGate Movement` m
-		WHERE m.docstatus < 2{farm_sql}
-		  AND TIMESTAMP(m.movement_date, COALESCE(m.time_in, m.time_out)) >= %(start)s
-		  AND TIMESTAMP(m.movement_date, COALESCE(m.time_in, m.time_out)) < %(end)s
-		ORDER BY time_in
+		SELECT 'Staff' AS party_type, a.employee, COALESCE(NULLIF(a.employee_name, ''), a.employee) AS who,
+			{cat} AS staff_category, COALESCE(NULLIF({dept}, ''), e.department) AS department_id,
+			e.employment_type, a.custom_farm AS farm, {gate} AS entry_gate, {plate} AS vehicle_plate,
+			a.in_time AS time_in, a.out_time AS time_out
+		FROM `tabAttendance` a LEFT JOIN `tabEmployee` e ON e.name = a.employee
+		WHERE a.custom_gate_app_entry = 1 AND a.docstatus < 2{farm_sql}
+		  AND a.in_time >= %(start)s AND a.in_time < %(end)s
 		""",
 		params,
 		as_dict=True,
 	)
+
+
+def _staff_moves(start, end, farm=None, company=None):
+	"""Staff through the gate in the window at the report's farms - Gate
+	Movement rows (and drivers or others logged the same way) plus gate-app
+	HR Attendance - with each staff member's category (Permanent or Casual)
+	and the department they signed in under."""
+	from upande_security.api.feature_flags import is_feature_enabled
+	from upande_security.utils.staff_category import category_of
+
+	# Permanent / Casual only where the site keeps staff categories.
+	categories = is_feature_enabled("feature_staff_categories")
+	params = {"start": str(start), "end": str(end)}
+	farm_sql = _in_farms("m.farm", _scope_farms(farm, company), params)
+	has = lambda col: frappe.db.has_column("Gate Movement", col)
+	cat = "m.staff_category" if has("staff_category") else "NULL"
+	dept = "m.department" if has("department") else "NULL"
+	rows = frappe.db.sql(
+		f"""
+		SELECT m.party_type, m.employee, COALESCE(NULLIF(m.employee_name, ''), m.employee, m.id_number) AS who,
+			{cat} AS staff_category, COALESCE(NULLIF({dept}, ''), e.department) AS department_id,
+			e.employment_type, m.farm, m.entry_gate, m.vehicle_plate,
+			TIMESTAMP(m.movement_date, m.time_in) AS time_in,
+			IF(m.time_out IS NULL, NULL, TIMESTAMP(m.movement_date, m.time_out)) AS time_out
+		FROM `tabGate Movement` m LEFT JOIN `tabEmployee` e ON e.name = m.employee
+		WHERE m.docstatus < 2{farm_sql}
+		  AND TIMESTAMP(m.movement_date, COALESCE(m.time_in, m.time_out)) >= %(start)s
+		  AND TIMESTAMP(m.movement_date, COALESCE(m.time_in, m.time_out)) < %(end)s
+		""",
+		params,
+		as_dict=True,
+	) + _gate_attendance(start, end, farm, company)
+	rows.sort(key=lambda r: str(r.time_in or ""))
+
+	labels = {}
+	for d in frappe.get_all("Department", fields=["name", "department_name"], limit_page_length=0):
+		labels[d.name] = d.department_name or d.name
+	for r in rows:
+		# Sign-ins from before categories were kept: the employee's category now.
+		if not categories:
+			r.staff_category = None
+		elif r.party_type == "Staff" and r.employee and not r.staff_category:
+			r.staff_category = category_of(r.employment_type)
+		r.department = labels.get(r.department_id, r.department_id) if r.department_id else ""
+		r.kind = r.staff_category if r.party_type == "Staff" and r.staff_category else (r.party_type or "Other")
+
 	by_type = {}
 	for r in rows:
-		by_type[r.party_type or "Other"] = by_type.get(r.party_type or "Other", 0) + 1
+		by_type[r.kind] = by_type.get(r.kind, 0) + 1
 	still_in = [r for r in rows if r.time_in and not r.time_out]
+	registered = _staff_registered(farm, company)
+
+	# Department x category counts for staff, everyone else in Total only.
+	dept_rows = {}
+	for r in rows:
+		d = dept_rows.setdefault(r.department or "No department", [0, 0, 0])
+		d[0] += r.kind == "Permanent"
+		d[1] += r.kind == "Casual"
+		d[2] += 1
+	summary = [[k, v[0], v[1], v[2]] for k, v in sorted(dept_rows.items(), key=lambda x: (-x[1][2], x[0]))]
 	return {
 		"title": SECTION_LABELS["staff"],
 		"kpis": [
@@ -398,17 +581,38 @@ def _staff_moves(start, end, farm=None, company=None):
 			("Still inside", len(still_in), None),
 			("With a vehicle", sum(1 for r in rows if r.vehicle_plate), None),
 		],
+		"kpis_more": ([
+			("Permanent", by_type.get("Permanent", 0), None),
+			("Casual", by_type.get("Casual", 0), None),
+		] if categories else []) + ([("Staff registered", f"{registered:,}", None)] if registered is not None else []),
 		"breakdown": [("By type", sorted(by_type.items(), key=lambda x: -x[1]))],
+		"summaries": [{"title": "Movements by department",
+			"columns": [("Department", "left"), ("Permanent", "right"), ("Casual", "right"), ("Total", "right")]
+				if categories else [("Department", "left"), ("Movements", "right")],
+			"rows": summary if categories else [[r[0], r[3]] for r in summary]}] if rows else [],
 		"tables": [{
 			"title": "Movements",
-			"columns": [("In", "left"), ("Who", "left"), ("Type", "left"), ("Farm / gate", "left"), ("Out", "left"), ("Vehicle", "left")],
-			"rows": [[_hhmm(r.time_in), r.who or "", r.party_type or "", " · ".join(x for x in (r.farm, r.entry_gate) if x),
-				_hhmm(r.time_out) or "inside", r.vehicle_plate or ""] for r in rows][:LIST_LIMIT],
+			"columns": [("In", "left"), ("Who", "left"), ("Type", "left"), ("Department", "left"), ("Farm / gate", "left"),
+				("Out", "left"), ("Vehicle", "left")],
+			"rows": [[_hhmm(r.time_in), r.who or "", r.kind, r.department or "",
+				" · ".join(x for x in (r.farm, r.entry_gate) if x), _hhmm(r.time_out) or "inside", r.vehicle_plate or ""]
+				for r in rows][:LIST_LIMIT],
 			"more": max(0, len(rows) - LIST_LIMIT),
 		}],
 		"watch": [],
 		"empty": "No staff gate movements in this period.",
 	}
+
+
+def _trip_km(r):
+	"""Distance when both readings are in; else the one reading there is."""
+	if r.distance_km is not None and r.entry_mileage:
+		return f"{r.distance_km:,.0f}"
+	if r.exit_mileage:
+		return f"out {r.exit_mileage:,.0f}"
+	if r.entry_mileage:
+		return f"in {r.entry_mileage:,.0f}"
+	return ""
 
 
 def _vehicles(start, end, farm=None, company=None):
@@ -421,10 +625,17 @@ def _vehicles(start, end, farm=None, company=None):
 	if farms is not None:
 		params["farms"] = tuple(farms) or ("__no_farm__",)
 		farm_sql = " AND (v.from_farm IN %(farms)s OR v.to_farm IN %(farms)s)"
+	from upande_security.api.feature_flags import is_feature_enabled
+
+	# Driver and mileage only where the site records vehicle trip details.
+	trips = is_feature_enabled("feature_vehicle_trip_details")
+	has = lambda col: trips and frappe.db.has_column("Gate Vehicle Verification", col)
+	trip = ", ".join(f"v.{c}" if has(c) else f"NULL AS {c}"
+		for c in ("driver_name", "exit_mileage", "entry_mileage", "distance_km"))
 	rows = frappe.db.sql(
 		f"""
 		SELECT v.vehicle_no, v.from_farm, v.to_farm, v.task_description, v.gate_exit_time, v.gate_exit_status,
-			v.gate_entry_time, v.gate_entry_status, v.exit_gate, v.entry_gate
+			v.gate_entry_time, v.gate_entry_status, v.exit_gate, v.entry_gate, {trip}
 		FROM `tabGate Vehicle Verification` v
 		WHERE ((v.gate_exit_time >= %(start)s AND v.gate_exit_time < %(end)s)
 		    OR (v.gate_entry_time >= %(start)s AND v.gate_entry_time < %(end)s)){farm_sql}
@@ -442,12 +653,14 @@ def _vehicles(start, end, farm=None, company=None):
 			("Returns", sum(1 for r in rows if r.gate_entry_time), None),
 			("Still out", len(out_now), "#ba7517" if out_now else None),
 			("Rejected", len(rejected), "#a32d2d" if rejected else None),
-		],
+		] + ([("Distance", f"{sum(r.distance_km or 0 for r in rows):,.0f} km", None)] if trips else []),
 		"tables": [{
 			"title": "Vehicle movements",
-			"columns": [("Vehicle", "left"), ("Task", "left"), ("Out", "left"), ("Back", "left"), ("Status", "left")],
-			"rows": [[r.vehicle_no or "", (r.task_description or "")[:60], _hhmm(r.gate_exit_time), _hhmm(r.gate_entry_time) or ("still out" if r.gate_exit_time else ""),
-				"Rejected" if r in rejected else "Verified"] for r in rows][:LIST_LIMIT],
+			"columns": [("Vehicle", "left")] + ([("Driver", "left")] if trips else []) + [("Task", "left"), ("Out", "left"),
+				("Back", "left")] + ([("Km", "right")] if trips else []) + [("Status", "left")],
+			"rows": [[r.vehicle_no or ""] + ([r.driver_name or ""] if trips else []) + [(r.task_description or "")[:60],
+				_hhmm(r.gate_exit_time), _hhmm(r.gate_entry_time) or ("still out" if r.gate_exit_time else "")]
+				+ ([_trip_km(r)] if trips else []) + ["Rejected" if r in rejected else "Verified"] for r in rows][:LIST_LIMIT],
 			"more": max(0, len(rows) - LIST_LIMIT),
 		}],
 		"watch": [{"title": "Rejected at the gate", "tone": "danger",

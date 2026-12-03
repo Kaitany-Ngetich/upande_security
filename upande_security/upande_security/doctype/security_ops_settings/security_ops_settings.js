@@ -40,6 +40,7 @@ const PARENT_FIELD_PICKERS = {
 		"reference_field",
 		"vehicle_field",
 		"description_field",
+		"driver_field",
 		"farm_field",
 		"status_field",
 	],

@@ -32,6 +32,7 @@ from upande_security.api import security_api, visit_review
 from upande_security.api.feature_flags import is_feature_enabled
 from upande_security.api.terms import _relabel, get_terms
 from upande_security.api.gate_movement import get_farm_gates, may_check_in_out
+from upande_security.utils.visitor_types import VISITOR_TYPES
 
 DOCTYPE = "Appointment"
 
@@ -55,7 +56,6 @@ REVIEW_ACTIONS = (
 )
 # States check_in_visitor accepts while the approval workflow is on.
 CHECK_IN_STATES = ("Open", "Approved by Host", "Approved by Secretary")
-VISITOR_TYPES = ("Visitor", "Customer", "Contractor")
 GATE_FEATURES = (
 	"feature_contractor_checkin", "feature_gate_dispatch", "feature_gate_receiving",
 	"feature_vehicle_gate_tracking", "feature_staff_checkin", "feature_carried_items",

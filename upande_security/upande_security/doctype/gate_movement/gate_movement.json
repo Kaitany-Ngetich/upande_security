@@ -10,6 +10,8 @@
   "party_type",
   "employee",
   "employee_name",
+  "staff_category",
+  "department",
   "contractor_badge",
   "contractor",
   "appointment",
@@ -67,6 +69,23 @@
    "in_list_view": 1,
    "label": "Name",
    "read_only": 1
+  },
+  {
+   "fieldname": "staff_category",
+   "fieldtype": "Select",
+   "label": "Staff Category",
+   "options": "\nPermanent\nCasual",
+   "depends_on": "eval:doc.party_type=='Staff'",
+   "read_only": 1,
+   "description": "From the employee's Employment Type (Security Ops Settings > Casual Employment Types)."
+  },
+  {
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "label": "Department",
+   "options": "Department",
+   "depends_on": "eval:doc.party_type=='Staff'",
+   "description": "Permanent staff: their HR department. Casuals: the department they work in that day, picked at the gate."
   },
   {
    "depends_on": "eval:in_list(['Contractor','Visitor'], doc.party_type)",
@@ -203,7 +222,7 @@
   }
  ],
  "links": [],
- "modified": "2026-11-03 08:54:05.882568",
+ "modified": "2026-12-03 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Gate Movement",

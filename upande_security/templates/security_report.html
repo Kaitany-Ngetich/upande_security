@@ -139,6 +139,7 @@
   {%- for g in r.gate_sections or [] %}
   {{ section(g.title, ACCENT, g.subtitle) }}
   {{ kpis(g.kpis) }}
+  {%- if g.kpis_more %}{{ kpis(g.kpis_more) }}{% endif %}
   {%- for title, pairs in g.breakdown or [] %}
   <div style="font-size:12px;margin:0 0 10px"><span style="color:{{ MUTED }}">{{ title }}:</span>
     {% for k, v in pairs %}{{ k | e }} <b>{{ v }}</b>{{ " · " if not loop.last }}{% endfor %}</div>
@@ -149,6 +150,25 @@
     {%- for row in w.rows %}<div style="font-size:12px">{{ row.label | e }} <span style="color:{{ MUTED }}">— {{ row.detail | e }}</span></div>{% endfor %}
   </div>
   {%- endfor %}
+  {%- if g.summaries %}
+  {#- Count tables side by side, two to a row. -#}
+  {%- for pair in g.summaries | batch(2) %}
+  <table cellspacing="0" cellpadding="0" style="width:100%;margin:4px 0 8px;page-break-inside:avoid"><tr>
+    {%- for t in pair %}
+    <td style="width:50%;vertical-align:top;padding:0 {{ '0' if loop.last else '12px' }} 0 0">
+      <div style="font-size:13px;font-weight:700;margin:0 0 6px">{{ t.title | e }}</div>
+      <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">
+        <thead><tr>{% for label, align in t.columns %}<th style="{{ TH }}text-align:{{ align }}">{{ label }}</th>{% endfor %}</tr></thead>
+        {%- for row in t.rows %}
+        <tr>{% for cell in row %}<td style="{{ TD }}text-align:{{ t.columns[loop.index0][1] }}{{ ';font-weight:700' if loop.last else '' }}">{{ cell | e }}</td>{% endfor %}</tr>
+        {%- endfor %}
+      </table>
+    </td>
+    {%- endfor %}
+    {%- if pair | length == 1 %}<td style="width:50%"></td>{% endif %}
+  </tr></table>
+  {%- endfor %}
+  {%- endif %}
   {%- if not g.tables or (g.tables | sum(attribute="rows", start=[]) | length) == 0 %}
   {%- if g.empty %}<p style="font-size:13px;color:{{ MUTED }}">{{ g.empty }}</p>{% endif %}
   {%- endif %}

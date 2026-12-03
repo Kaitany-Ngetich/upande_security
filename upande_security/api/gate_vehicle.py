@@ -59,7 +59,7 @@ import frappe
 from upande_security.api.guard_lookup import guard_filters
 from frappe import _
 
-from upande_security.api.feature_flags import require_feature
+from upande_security.api.feature_flags import is_feature_enabled, require_feature
 from upande_security.api.gate_movement import resolve_gate
 from upande_security.api.security_alerts import log_unauthorized_access
 
@@ -150,9 +150,10 @@ def _task_match(source, name):
 	vehicle_field = _valid_field(meta, source.vehicle_field)
 	status_field = _valid_field(meta, source.status_field)
 	description_field = _valid_field(meta, source.description_field)
+	driver_field = _valid_field(meta, source.get("driver_field"))
 	asset_field = _asset_link_field(source)
 
-	fields = ["name"] + [f for f in (vehicle_field, status_field, description_field, asset_field) if f]
+	fields = ["name"] + [f for f in (vehicle_field, status_field, description_field, driver_field, asset_field) if f]
 	values = frappe.db.get_value(source.source_doctype, name, list(dict.fromkeys(fields)), as_dict=True)
 	if not values:
 		return None
@@ -168,6 +169,7 @@ def _task_match(source, name):
 	if not vehicle_no and asset:
 		vehicle_no = frappe.db.get_value("Asset", asset, "asset_name") or asset
 
+	driver, driver_name = _driver_of(meta, driver_field, values.get(driver_field) if driver_field else None)
 	return {
 		"reference_doctype": source.source_doctype,
 		"reference_name": values.name,
@@ -177,7 +179,124 @@ def _task_match(source, name):
 		"task_description": values.get(description_field) if description_field else None,
 		"source_status": status_value,
 		"is_authorized": authorized,
+		"driver": driver,
+		"driver_name": driver_name,
 	}
+
+
+def _driver_of(meta, fieldname, value):
+	"""(Employee, name) from a task's driver field - an Employee link, or
+	just a name."""
+	if not value:
+		return None, None
+	df = meta.get_field(fieldname) if fieldname != "name" else None
+	if df and df.fieldtype == "Link" and df.options == "Employee":
+		return value, frappe.db.get_value("Employee", value, "employee_name") or value
+	if frappe.db.exists("Employee", value):
+		return value, frappe.db.get_value("Employee", value, "employee_name") or value
+	return None, str(value)
+
+
+# --- the trip: which task, who drives, the mileage --------------------------------
+# The gate used to take whatever task the scan resolved to. The guard now
+# sees the vehicle's open tasks and picks the one it is leaving on, names the
+# driver, and reads the odometer out and back in.
+
+TASK_CHOICES = 20
+
+
+def _task_choices(match):
+	"""Open tasks the guard can pick for this trip: in each enabled source,
+	this vehicle's tasks (its Asset link) - or, for a source with no link to
+	Asset, its open tasks - limited to the source's Authorized Status Values
+	when set. The scanned task comes first."""
+	out, seen = [], set()
+
+	def add(m):
+		key = (m["reference_doctype"], m["reference_name"])
+		if m.get("has_task") and key not in seen:
+			seen.add(key)
+			out.append({k: m.get(k) for k in ("reference_doctype", "reference_name", "task_description",
+				"source_status", "is_authorized", "driver", "driver_name")})
+
+	if match.get("has_task"):
+		add(match)
+	for source in _enabled_vehicle_task_sources():
+		try:
+			meta = frappe.get_meta(source.source_doctype)
+			asset_field = _asset_link_field(source)
+			filters = {}
+			if asset_field:
+				if not match.get("asset"):
+					continue
+				filters[asset_field] = match["asset"]
+			status_field = _valid_field(meta, source.status_field)
+			if status_field and source.authorized_status_values:
+				allowed = [v.strip() for v in source.authorized_status_values.split(",") if v.strip()]
+				filters[status_field] = ["in", allowed]
+			if meta.is_submittable:
+				filters["docstatus"] = ["<", 2]
+			for name in frappe.get_all(source.source_doctype, filters=filters, pluck="name",
+					order_by="modified desc", limit_page_length=TASK_CHOICES):
+				m = _task_match(source, name)
+				if m:
+					add(m)
+		except Exception as e:
+			frappe.log_error("vehicle gate task list: " + source.source_doctype, str(e))
+	return out[:TASK_CHOICES]
+
+
+def _picked_task(task_doctype, task_name):
+	"""The task the guard picked, as a match dict - only from an enabled source."""
+	for source in _enabled_vehicle_task_sources():
+		if source.source_doctype == task_doctype:
+			if not frappe.db.exists(task_doctype, task_name):
+				break
+			return _task_match(source, task_name)
+	frappe.throw(_("{0} {1} is not a task the gate can use.").format(task_doctype, task_name))
+
+
+def _last_mileage(match):
+	"""The vehicle's last odometer reading at a gate: (km, when) or (None, None)."""
+	rows = frappe.get_all(
+		"Gate Vehicle Verification",
+		filters=dict(_leg_filters(match)),
+		or_filters={"exit_mileage": [">", 0], "entry_mileage": [">", 0]},
+		fields=["exit_mileage", "entry_mileage", "gate_exit_time", "gate_entry_time"],
+		order_by="creation desc",
+		limit_page_length=1,
+	)
+	if not rows:
+		return None, None
+	r = rows[0]
+	if r.entry_mileage:
+		return r.entry_mileage, r.gate_entry_time
+	return r.exit_mileage, r.gate_exit_time
+
+
+def _clean_mileage(value):
+	if value in (None, ""):
+		return None
+	try:
+		km = float(value)
+	except (TypeError, ValueError):
+		frappe.throw(_("Mileage must be a number of km."))
+	if km < 0:
+		frappe.throw(_("Mileage cannot be negative."))
+	return km
+
+
+def _clean_driver(driver=None, driver_name=None):
+	"""(Employee or None, name or None). An Employee must exist; a name alone
+	is someone not on staff."""
+	driver = (driver or "").strip() or None
+	driver_name = (driver_name or "").strip() or None
+	if driver:
+		name = frappe.db.get_value("Employee", driver, "employee_name")
+		if name is None:
+			frappe.throw(_("Employee {0} not found.").format(driver))
+		driver_name = driver_name or name
+	return driver, driver_name
 
 
 def _lookup_in_source(source, doctype_hint, name):
@@ -265,11 +384,17 @@ def _resolve_vehicle(reference):
 
 
 def _leg_filters(match):
-	"""Legs belong to the Asset when one is known - so a vehicle that left on a
-	task scan and returns on its asset label is the same trip - else to the
-	task reference."""
+	"""Legs belong to the vehicle: its Asset when one is known - so a vehicle
+	that left on a task scan and returns on its asset label is the same trip -
+	else its plate / serial (vehicle_no, the task's own name when the source
+	names no vehicle). Not to the task: the guard may pick a different task
+	than the scan resolved to, and the return scan must still find the trip."""
 	if match.get("asset"):
 		return {"asset": match["asset"]}
+	# Keyed on the plate only where the guard can pick the task (trip
+	# details); elsewhere the scanned task is the trip, as it always was.
+	if match.get("vehicle_no") and is_feature_enabled("feature_vehicle_trip_details"):
+		return {"vehicle_no": match["vehicle_no"]}
 	return {"reference_doctype": match["reference_doctype"], "reference_name": match["reference_name"]}
 
 
@@ -316,11 +441,26 @@ def search_vehicle_task_for_gate(reference):
 
 	match["found"] = True
 	match["recent_legs"] = _recent_legs(match)
+	if not is_feature_enabled("feature_vehicle_trip_details"):
+		# The app shows the trip fields (task pick, driver, mileage) only
+		# when these come back.
+		frappe.response["message"] = match
+		return
+	match["tasks"] = _task_choices(match)
+	open_name = _open_leg(match)
+	match["open_leg"] = frappe.db.get_value(
+		"Gate Vehicle Verification", open_name,
+		["name", "reference_doctype", "reference_name", "task_description", "driver", "driver_name",
+			"exit_mileage", "gate_exit_time", "from_farm"],
+		as_dict=True,
+	) if open_name else None
+	match["last_mileage"], match["last_mileage_at"] = _last_mileage(match)
 	frappe.response["message"] = match
 
 
 @frappe.whitelist()
-def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_status, remarks=None, gate=None):
+def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_status, remarks=None, gate=None,
+		task_doctype=None, task_name=None, driver=None, driver_name=None, mileage=None):
 	"""Exit: always creates a NEW leg record - from_farm, exit time/
 	verifier/status set, everything on the entry side left blank.
 
@@ -334,7 +474,14 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 
 	Re-resolves the vehicle fresh each call (rather than trusting whatever the
 	client cached from the search call) so the snapshot reflects the moment
-	of the actual gate decision."""
+	of the actual gate decision.
+
+	The trip (older apps send none of these, and the leg is recorded as before):
+	- task_doctype / task_name: the task the guard picked from the search's
+	  `tasks` - on an Exit it replaces the one the scan resolved to.
+	- driver (Employee) and/or driver_name (someone not on staff).
+	- mileage: the odometer - Mileage Out on an Exit, Mileage In on an Entry,
+	  which may not be below the leg's Mileage Out."""
 	require_feature("feature_vehicle_gate_tracking")
 	reference = (reference or "").strip()
 	movement_type = (movement_type or "").strip()
@@ -348,6 +495,19 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 	if not match:
 		frappe.response["message"] = {"reference": reference, "error": "No vehicle asset or task found for that reference."}
 		return
+	if not is_feature_enabled("feature_vehicle_trip_details"):
+		task_doctype = task_name = driver = driver_name = mileage = None
+	if task_doctype and task_name and movement_type == "Exit":
+		picked = _picked_task(task_doctype.strip(), task_name.strip())
+		# The vehicle is the one scanned; the task is the guard's pick.
+		picked["asset"] = match.get("asset") or picked.get("asset")
+		picked["vehicle_no"] = match.get("vehicle_no") or picked.get("vehicle_no")
+		match = picked
+	driver, driver_name = _clean_driver(driver, driver_name)
+	if not driver and not driver_name and movement_type == "Exit":
+		driver, driver_name = match.get("driver"), match.get("driver_name")
+	km = _clean_mileage(mileage)
+	mileage_note = ""
 
 	farm = _resolve_checking_farm(frappe.session.user)
 	if not farm:
@@ -377,7 +537,14 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		return doc
 
 	if movement_type == "Exit":
+		last_km, _when = _last_mileage(match)
+		if km is not None and last_km and km < last_km:
+			mileage_note = f"Mileage out {km:g} km is below the last reading at a gate ({last_km:g} km)."
 		doc = new_leg()
+		doc.driver, doc.driver_name = driver, driver_name
+		doc.exit_mileage = km
+		if mileage_note:
+			stamped_note = (stamped_note + " " + mileage_note).strip()
 		doc.from_farm = farm
 		doc.exit_gate = gate_name
 		doc.gate_exit_time = now
@@ -390,6 +557,14 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		open_leg = _open_leg(match)
 		if open_leg:
 			doc = frappe.get_doc("Gate Vehicle Verification", open_leg)
+			if km is not None:
+				doc.entry_mileage = km
+			if driver or driver_name:
+				returned_by = driver_name or driver
+				if not (doc.driver or doc.driver_name):
+					doc.driver, doc.driver_name = driver, driver_name
+				elif returned_by not in (doc.driver_name, doc.driver):
+					stamped_note = (stamped_note + " Returned by " + returned_by + ".").strip()
 			doc.to_farm = farm
 			doc.entry_gate = gate_name
 			doc.gate_entry_time = now
@@ -404,6 +579,8 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 			# as its own informative leg, rather than silently dropping
 			# the scan or blocking the guard.
 			doc = new_leg()
+			doc.driver, doc.driver_name = driver, driver_name
+			doc.entry_mileage = km
 			doc.to_farm = farm
 			doc.entry_gate = gate_name
 			doc.gate_entry_time = now
@@ -448,4 +625,10 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		"is_authorized": match.get("is_authorized"),
 		"leg_complete": leg_result["leg_complete"],
 		"unmatched_entry": leg_result.get("unmatched_entry", False),
+		"task_description": doc.task_description,
+		"driver_name": doc.driver_name,
+		"exit_mileage": doc.exit_mileage,
+		"entry_mileage": doc.entry_mileage,
+		"distance_km": doc.distance_km,
+		"mileage_warning": mileage_note or None,
 	}

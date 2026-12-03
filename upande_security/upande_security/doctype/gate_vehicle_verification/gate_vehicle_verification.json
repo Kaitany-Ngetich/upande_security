@@ -14,6 +14,13 @@
   "from_farm",
   "to_farm",
   "source_status",
+  "section_break_trip",
+  "driver",
+  "driver_name",
+  "column_break_trip",
+  "exit_mileage",
+  "entry_mileage",
+  "distance_km",
   "section_break_exit",
   "gate_exit_time",
   "exit_gate",
@@ -92,6 +99,56 @@
    "read_only": 1
   },
   {
+   "fieldname": "section_break_trip",
+   "fieldtype": "Section Break",
+   "label": "Driver & Mileage"
+  },
+  {
+   "fieldname": "driver",
+   "fieldtype": "Link",
+   "label": "Driver",
+   "options": "Employee",
+   "description": "The staff member driving, when the driver is on staff."
+  },
+  {
+   "fieldname": "driver_name",
+   "fieldtype": "Data",
+   "label": "Driver Name",
+   "fetch_from": "driver.employee_name",
+   "fetch_if_empty": 1,
+   "in_list_view": 1,
+   "description": "Recorded at the gate. Someone not on staff is named here with no Driver."
+  },
+  {
+   "fieldname": "column_break_trip",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "exit_mileage",
+   "fieldtype": "Float",
+   "label": "Mileage Out (km)",
+   "precision": "1",
+   "non_negative": 1,
+   "description": "Odometer reading as it left."
+  },
+  {
+   "fieldname": "entry_mileage",
+   "fieldtype": "Float",
+   "label": "Mileage In (km)",
+   "precision": "1",
+   "non_negative": 1,
+   "description": "Odometer reading as it came back."
+  },
+  {
+   "fieldname": "distance_km",
+   "fieldtype": "Float",
+   "label": "Distance (km)",
+   "precision": "1",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Mileage in less mileage out."
+  },
+  {
    "fieldname": "section_break_exit",
    "fieldtype": "Section Break",
    "label": "Gate Exit (departure)"
@@ -165,7 +222,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-13 18:30:00.000000",
+ "modified": "2026-12-03 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Gate Vehicle Verification",

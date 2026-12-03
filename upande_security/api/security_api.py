@@ -89,6 +89,17 @@ from upande_security.api.guard_lookup import guard_filters
 from upande_security.api import watchlist
 from upande_security.api.security_alerts import log_unauthorized_access
 from upande_security.api.visitor_sms import send_system_sms
+from upande_security.utils.visitor_types import WALK_IN_TYPES, walk_in_type
+from upande_security.utils import staff_category
+from upande_security.api.feature_flags import is_feature_enabled
+
+
+def _employee_fields(fields):
+	"""Employee fields to read, without the site-level ones a site may not
+	have: employee_category is a custom field no app ships (Mutara has none),
+	and reading it there failed every staff lookup."""
+	meta = frappe.get_meta("Employee")
+	return [f for f in fields if f in ("name", "status") or meta.has_field(f)]
 
 
 def _s(value):
@@ -458,6 +469,12 @@ def get_session_info():
 		for flag_name in feature_field_names:
 			flag_value = raw_flags.get(flag_name)
 			features[flag_name] = True if flag_value is None else bool(flag_value)
+		# Every other flag, off-by-default ones included (feature_flags.py) -
+		# the list above predates them, so the app never saw e.g. Pipeline Trace.
+		from upande_security.api.feature_flags import get_enabled_features
+
+		for flag_name, on in get_enabled_features().items():
+			features.setdefault(flag_name, on)
 
 		return {
 			"user": user,
@@ -506,7 +523,7 @@ def get_employee(name=None):
 		emp = frappe.db.get_value(
 			"Employee",
 			name,
-			[
+			_employee_fields([
 				"name",
 				"employee_name",
 				"department",
@@ -515,14 +532,15 @@ def get_employee(name=None):
 				"default_shift",
 				"custom_farm",
 				"employee_category",
+				"employment_type",
 				"status",
-			],
+			]),
 			as_dict=True,
 		)
 		if not emp:
 			return {"error": "Employee " + name + " not found"}
 
-		return {
+		out = {
 			"name": emp.name,
 			"employee_name": emp.employee_name or "",
 			"department": emp.department or "",
@@ -530,9 +548,15 @@ def get_employee(name=None):
 			"company": emp.company or "",
 			"default_shift": emp.default_shift or "",
 			"custom_farm": emp.custom_farm or "",
-			"custom_employee_category": emp.employee_category or "",
+			"custom_employee_category": emp.get("employee_category") or "",
 			"status": emp.status or "",
 		}
+		# Permanent or Casual, and whether the gate asks for a department
+		# (staff_category.gate_rule) - the staff sign-in card shows these.
+		# Only where the site has switched staff categories on.
+		if is_feature_enabled("feature_staff_categories"):
+			out.update(staff_category.gate_rule(emp))
+		return out
 	except Exception as e:
 		frappe.log_error("get_employee", str(e))
 		return {"error": str(e)}
@@ -596,7 +620,7 @@ def search_staff(query=None):
 		if not query:
 			return {"error": "query is required"}
 
-		fields = [
+		fields = _employee_fields([
 			"name",
 			"employee_name",
 			"department",
@@ -605,7 +629,7 @@ def search_staff(query=None):
 			"default_shift",
 			"custom_farm",
 			"employee_category",
-		]
+		])
 
 		exact = frappe.db.get_value("Employee", {"name": query, "status": "Active"}, fields, as_dict=True)
 
@@ -614,9 +638,8 @@ def search_staff(query=None):
 		else:
 			like = "%" + query + "%"
 			rows = frappe.db.sql(
-				"""
-				SELECT name, employee_name, department, designation, company,
-				       default_shift, custom_farm, employee_category
+				f"""
+				SELECT {", ".join("`" + f + "`" for f in fields)}
 				FROM `tabEmployee`
 				WHERE status = 'Active'
 				  AND (name LIKE %s OR employee_name LIKE %s)
@@ -636,7 +659,7 @@ def search_staff(query=None):
 				"company": r.company or "",
 				"default_shift": r.default_shift or "",
 				"custom_farm": r.custom_farm or "",
-				"custom_employee_category": r.employee_category or "",
+				"custom_employee_category": r.get("employee_category") or "",
 			}
 			for r in rows
 		]
@@ -1007,6 +1030,8 @@ def get_visitor_history(query=None):
 				"customer_phone_number",
 				"customer_organization",
 				"custom_id_number",
+				"custom_visitor_type",
+				"custom_other_visit_type",
 				"custom_meet_with",
 				"customer_details",
 				"custom_mode_of_transport",
@@ -1051,6 +1076,9 @@ def get_visitor_history(query=None):
 			"vehicle_reg_no": m.custom_vehicles_number_plate
 			or backfill("custom_vehicles_number_plate"),
 			"vehicle_color": m.custom_vehicles_colour or backfill("custom_vehicles_colour"),
+			# What they last came as, for the gate form to start on.
+			"visitor_type": m.custom_visitor_type or "Visitor",
+			"other_visit_type": next((r.custom_other_visit_type for r in matches if r.custom_other_visit_type), None),
 			"last_visit_date": m.custom_check_in_time or m.scheduled_time,
 			# Always "id" - this only ever queries custom_id_number, so a
 			# match is always a unique-key match and is safe to lock on.
@@ -1084,7 +1112,7 @@ def getVisitorHistory(query=None):
 	matches = frappe.get_all(
 		"Appointment",
 		filters=[
-			["custom_visitor_type", "in", ["Visitor", ""]],
+			["custom_visitor_type", "in", list(WALK_IN_TYPES) + [""]],
 			["custom_check_in_time", "is", "set"],
 		],
 		or_filters=[
@@ -1396,6 +1424,10 @@ def approved_appointments(search=None):
 			)
 			match_params = [today]
 			limit = 200
+		# Service Provider, Mechanic... for an Other Visit (once the field exists).
+		other_kind = (
+			"a.custom_other_visit_type" if frappe.db.has_column("Appointment", "custom_other_visit_type") else "NULL"
+		)
 		rows = frappe.db.sql(
 			"""
 			SELECT a.name, a.customer_name, a.customer_phone_number,
@@ -1406,6 +1438,7 @@ def approved_appointments(search=None):
 			       a.custom_number_of_passengers,
 			       a.custom_host_received_time, a.custom_temp_exit_time,
 			       a.custom_visitor_type, a.customer_organization,
+			       """ + other_kind + """ AS other_visit_type,
 			       b.badge_number,
 			       e.employee_name AS host_name
 			FROM `tabAppointment` a
@@ -1468,6 +1501,8 @@ def approved_appointments(search=None):
 					"custom_visitor_type": str(r.custom_visitor_type)
 					if r.custom_visitor_type
 					else "",
+					# Service Provider, Mechanic... for an Other Visit.
+					"other_visit_type": r.other_visit_type or "",
 					# Prefills the gate's visit-details step at check-in.
 					"organization": r.customer_organization or "",
 					# Booked, not yet through host review (state "Open").
@@ -1780,7 +1815,7 @@ def check_out_visitor(name=None):
 @frappe.whitelist()
 def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, host=None,
 		purpose=None, organization=None, transport=None, plate=None, colour=None,
-		driver_name=None, driver_phone=None, passengers=None):
+		driver_name=None, driver_phone=None, passengers=None, visitor_type=None, other_visit_type=None):
 	"""Create an already-checked-in walk-in Appointment (Server Script 'Create Walk In', allow_guest=0).
 
 	scheduled_time is ALWAYS server now + 15 min; any client value (there is
@@ -1860,6 +1895,9 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 		doc.custom_mode_of_transport = transport
 		doc.custom_vehicles_number_plate = plate
 		doc.custom_vehicles_colour = colour
+		# A Visitor, or an Other Visit of a kind on the Other Visit Type list
+		# (utils/visitor_types). Older apps send neither: a Visitor.
+		doc.custom_visitor_type, doc.custom_other_visit_type = walk_in_type(visitor_type, other_visit_type)
 		if organization:
 			doc.customer_organization = organization
 		if driver_name:
@@ -1919,7 +1957,7 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 @frappe.whitelist()
 def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=None,
 		organization=None, host=None, purpose=None, transport=None, plate=None,
-		colour=None, idempotency_key=None, passengers=None):
+		colour=None, idempotency_key=None, passengers=None, visitor_type=None, other_visit_type=None):
 	"""Create a walk-in Appointment that goes to host review and emails host + secretaries
 	(Server Script 'Create Walk In Notify', allow_guest=0).
 
@@ -2033,6 +2071,7 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 		doc.custom_mode_of_transport = transport
 		doc.custom_vehicles_number_plate = plate
 		doc.custom_vehicles_colour = colour
+		doc.custom_visitor_type, doc.custom_other_visit_type = walk_in_type(visitor_type, other_visit_type)
 		if idempotency_key:
 			doc.custom_idempotency_key = idempotency_key
 		if passengers_raw:
@@ -4314,7 +4353,7 @@ def list_today_staff_attendance():
 
 
 @frappe.whitelist()
-def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, sticker=None):
+def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, sticker=None, department=None):
 	"""Record a staff member entering the gate.
 
 	Behaviour depends on the per-company "Staff Gate Mode" row in Security Ops
@@ -4327,6 +4366,12 @@ def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, 
 
 	A client-supplied entry_gate wins over the roster-derived one, leaving room
 	for a gate picker later.
+
+	Both kinds of record note whether the person signed in as Permanent or
+	Casual and under which department (utils/staff_category): permanent
+	staff under their HR department, casuals - and permanent staff HR has no
+	department for - under the `department` the guard picked. An app too old
+	to send one gets the suggested department instead.
 
 	The Attendance is inserted with ignore_permissions because Gate Guards have
 	no create permission on it; the endpoint is the permission boundary.
@@ -4370,6 +4415,10 @@ def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, 
 			return {"error": "Employee " + employee + " not found"}
 		if emp.status and emp.status != "Active":
 			return {"error": "Employee status is " + str(emp.status)}
+		category, gate_department = None, None
+		if is_feature_enabled("feature_staff_categories"):
+			emp.employment_type = frappe.db.get_value("Employee", emp.name, "employment_type")
+			category, gate_department = staff_category.resolve_department(emp, department)
 
 		today = frappe.utils.today()
 		gate_mode = "Mark Attendance"
@@ -4396,6 +4445,8 @@ def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, 
 			mv = frappe.new_doc("Gate Movement")
 			mv.employee = emp.name
 			mv.employee_name = emp.employee_name
+			mv.staff_category = category
+			mv.department = gate_department
 			mv.company = emp.company
 			mv.movement_date = today
 			in_clock = frappe.utils.nowtime()
@@ -4427,6 +4478,8 @@ def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, 
 				"name": mv.name,
 				"employee": emp.name,
 				"employee_name": emp.employee_name or "",
+				"staff_category": category,
+				"department": gate_department or "",
 				"status": "Movement",
 				"in_time": str(today) + " " + str(in_clock),
 				"docstatus": 1,
@@ -4454,6 +4507,8 @@ def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, 
 			doc.company = emp.company
 		if emp.department:
 			doc.department = emp.department
+		doc.custom_staff_category = category
+		doc.custom_gate_department = gate_department
 		if emp.default_shift:
 			doc.shift = emp.default_shift
 		if emp.custom_farm:
@@ -4479,6 +4534,8 @@ def create_staff_attendance(employee=None, vehicle_plate=None, entry_gate=None, 
 			"name": doc.name,
 			"employee": emp.name,
 			"employee_name": emp.employee_name or "",
+			"staff_category": category,
+			"department": gate_department or "",
 			"status": "Present",
 			"in_time": str(now),
 			"docstatus": doc.docstatus,
@@ -7478,7 +7535,7 @@ def search_staff_vehicle_sticker(reference=None):
 		emp = frappe.db.get_value(
 			"Employee",
 			sticker.employee,
-			[
+			_employee_fields([
 				"name",
 				"employee_name",
 				"department",
@@ -7488,7 +7545,7 @@ def search_staff_vehicle_sticker(reference=None):
 				"custom_farm",
 				"employee_category",
 				"status",
-			],
+			]),
 			as_dict=True,
 		)
 		if not emp:
@@ -7511,7 +7568,7 @@ def search_staff_vehicle_sticker(reference=None):
 			"company": emp.company or "",
 			"default_shift": emp.default_shift or "",
 			"custom_farm": emp.custom_farm or "",
-			"custom_employee_category": emp.employee_category or "",
+			"custom_employee_category": emp.get("employee_category") or "",
 			"vehicle_type": sticker.vehicle_type or "",
 			"plate_number": sticker.plate_number or "",
 			"color": sticker.color or "",
