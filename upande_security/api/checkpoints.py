@@ -423,10 +423,14 @@ def set_checkpoint_position(code=None, readings=None, mocked=0):
 	more than several vague ones.
 	"""
 	try:
-		_require_setup_role()
+		name = _checkpoint_name_from_scan(code)
+		# A Pipeline Tracer walks the pipeline and sets its points - pipeline
+		# points only; patrol checkpoints stay with System Manager / Security Head.
+		is_pipeline = bool(name) and frappe.db.get_value(CHECKPOINT, name, "checkpoint_type") == "Pipeline"
+		if not (is_pipeline and "Pipeline Tracer" in frappe.get_roles()):
+			_require_setup_role()
 		if frappe.utils.cint(mocked) or str(mocked).lower() == "true":
 			return {"error": "Your phone is using a fake location - a position cannot be set from it."}
-		name = _checkpoint_name_from_scan(code)
 		if not name or not frappe.db.exists(CHECKPOINT, name):
 			return {"error": "This QR code is not a checkpoint."}
 

@@ -16,12 +16,15 @@ photo. A refused scan (too far, poor or fake GPS) is not logged as an asset
 scan; too far and fake GPS are raised as Unauthorized Access Attempts, as
 they are for patrol checkpoints.
 
-Gated by Security Ops Settings > feature_pipeline_trace (off by default).
+Gated by Security Ops Settings > feature_pipeline_trace (off by default), and
+to the Pipeline Tracer role (plus System Manager / Security Head): the people
+who look after the pipes trace them, not the guards. Tracers see every
+pipeline on the site.
 """
 
 import frappe
 
-from upande_security.api.checkpoints import CHECKPOINT, _checkpoint_name_from_scan, _guard_farm, _raise, _scanner, _settings
+from upande_security.api.checkpoints import CHECKPOINT, _checkpoint_name_from_scan, _raise, _settings
 from upande_security.api.feature_flags import is_feature_enabled
 from upande_security.api.sos_alert import _haversine_m
 
@@ -29,23 +32,27 @@ FEATURE = "feature_pipeline_trace"
 PIPELINE = "Pipeline"
 SCAN_LOG = "Asset Scan Log"
 CONDITIONS = ("OK", "Leak", "Damaged", "Valve Issue", "Blocked", "Other")
-_ALL_FARMS_ROLES = ("System Manager", "Security Head")
+TRACER_ROLES = ("Pipeline Tracer", "System Manager", "Security Head")
 
 
 def _off():
 	return {"error": "Pipeline Trace is not enabled on this instance."}
 
 
+def _can_trace():
+	"""Pipeline tracing is done by the people who look after the pipes, not
+	the guards: only these roles see or scan pipeline points."""
+	return bool(set(TRACER_ROLES) & set(frappe.get_roles()))
+
+
+def _not_a_tracer():
+	return {"error": "Pipeline Trace is for pipeline tracers - ask your supervisor for the Pipeline Tracer role."}
+
+
 def _farms_for_user():
-	"""None = every farm (System Manager / Security Head), else [farm] for a
-	guard - their Active shift's farm, else the farm on their record."""
-	personel, internal_guard, external_guard = _scanner()
-	farm = _guard_farm(personel, internal_guard, external_guard)
-	if farm:
-		return [farm]
-	if set(_ALL_FARMS_ROLES) & set(frappe.get_roles()):
-		return None
-	return []
+	"""None = every farm. Tracers see every pipeline on the site, whatever
+	their own farm - a line like Chemususu Dam to Kapkolia runs across farms."""
+	return None
 
 
 def _points(farms, pipeline=None):
@@ -135,6 +142,8 @@ def get_pipeline_points(pipeline=None):
 	try:
 		if not is_feature_enabled(FEATURE):
 			return _off()
+		if not _can_trace():
+			return _not_a_tracer()
 		return {"pipelines": _pipelines_response(_points(_farms_for_user(), (pipeline or "").strip() or None))}
 	except Exception as e:
 		frappe.log_error("get_pipeline_points", frappe.get_traceback())
@@ -150,6 +159,8 @@ def scan_pipeline_point(code=None, latitude=None, longitude=None, accuracy=None,
 	try:
 		if not is_feature_enabled(FEATURE):
 			return _off()
+		if not _can_trace():
+			return _not_a_tracer()
 		if latitude in (None, "") or longitude in (None, ""):
 			return {"error": "Your location is needed to record a pipeline scan."}
 		condition = (condition or "").strip()

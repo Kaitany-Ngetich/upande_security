@@ -807,7 +807,7 @@ fixtures = [
         # would ship every role on the site, including ones owned by HR/ERPNext.
         "dt": "Role",
         "filters": [
-            ["name", "in", ["Visit Approver", "Secretary", "CCTV Operator", "CCTV Agent"]],
+            ["name", "in", ["Visit Approver", "Secretary", "CCTV Operator", "CCTV Agent", "Pipeline Tracer"]],
         ],
     },
     {
