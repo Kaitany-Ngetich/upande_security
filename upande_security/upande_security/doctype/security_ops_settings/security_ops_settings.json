@@ -20,6 +20,7 @@
   "staff_gate_modes",
   "staff_category_col",
   "casual_employee_id_prefixes",
+  "permanent_employee_id_prefixes",
   "casual_employment_types",
   "unclassified_staff_category",
   "vehicle_task_section",
@@ -40,6 +41,9 @@
   "tab_visitors",
   "visitor_features_section",
   "feature_visitor_approval_workflow",
+  "feature_approval_other_visits",
+  "feature_approval_contractors",
+  "feature_approval_customers",
   "feature_host_receipt_confirmation",
   "visitor_features_col",
   "feature_contractor_checkin",
@@ -246,6 +250,13 @@
    "depends_on": "feature_staff_categories"
   },
   {
+   "fieldname": "permanent_employee_id_prefixes",
+   "fieldtype": "Small Text",
+   "label": "Permanent Employee ID Prefixes",
+   "description": "Employee IDs that start with one of these, one per line (e.g. HR-EMP-), sign in as Permanent whatever their Employment Type. Staff matching neither list go by Employment Type.",
+   "depends_on": "feature_staff_categories"
+  },
+  {
    "fieldname": "casual_employment_types",
    "fieldtype": "Small Text",
    "label": "Casual Employment Types",
@@ -367,6 +378,30 @@
    "fieldtype": "Check",
    "label": "Require Visitor Approval Workflow",
    "permlevel": 1
+  },
+  {
+   "fieldname": "feature_approval_other_visits",
+   "fieldtype": "Check",
+   "label": "Host approval for Other Visits",
+   "default": "1",
+   "description": "Service providers and other visits wait for the host before check-in. Off: they are booked Open - the guard issues the badge and checks them in at once.",
+   "depends_on": "feature_visitor_approval_workflow"
+  },
+  {
+   "fieldname": "feature_approval_contractors",
+   "fieldtype": "Check",
+   "label": "Host approval for Contractors",
+   "default": "1",
+   "description": "Contractors wait for the host before check-in. Off: booked Open, badges and check-in at once.",
+   "depends_on": "feature_visitor_approval_workflow"
+  },
+  {
+   "fieldname": "feature_approval_customers",
+   "fieldtype": "Check",
+   "label": "Host approval for Customers",
+   "default": "1",
+   "description": "Customer bookings wait for the host before check-in. Off: booked Open, ready to check in.",
+   "depends_on": "feature_visitor_approval_workflow"
   },
   {
    "default": "1",
@@ -964,7 +999,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 16:01:00.000000",
+ "modified": "2026-12-03 20:39:36.846063",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

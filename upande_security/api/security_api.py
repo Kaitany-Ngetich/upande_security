@@ -2089,14 +2089,21 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 		doc.insert(ignore_permissions=True)
 		appt_name = doc.name
 
-		frappe.db.set_value(
-			"Appointment",
-			appt_name,
-			{
-				"workflow_state": "Pending Host Review",
-				"custom_reporting_status": "Pending Host Review",
-			},
-		)
+		# Visits that need the host wait in Pending Host Review; the kinds a
+		# site lets skip approval (feature_flags.needs_host_approval - e.g.
+		# Other Visits) stay Open, ready for a badge and check-in at once.
+		from upande_security.api.feature_flags import needs_host_approval
+
+		approval = needs_host_approval(doc.custom_visitor_type)
+		if approval:
+			frappe.db.set_value(
+				"Appointment",
+				appt_name,
+				{
+					"workflow_state": "Pending Host Review",
+					"custom_reporting_status": "Pending Host Review",
+				},
+			)
 		frappe.db.commit()
 		_walk_in_unlock(lock)
 
@@ -2129,7 +2136,8 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 		body = body + "<p>Please <strong>approve, reschedule, or reject</strong> this visit in ERPNext.</p>"
 
 		notified = 0
-		if recipient_users:
+		# The approve-or-reject email only when there is something to approve.
+		if recipient_users and approval:
 			try:
 				frappe.sendmail(
 					recipients=recipient_users,
@@ -2151,7 +2159,8 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 			"name": appt_name,
 			"customer_name": customer_name,
 			"host_id": host,
-			"workflow_state": "Pending Host Review",
+			"workflow_state": "Pending Host Review" if approval else "Open",
+			"approval_required": approval,
 			"notified": notified,
 		}
 	except Exception as e:
@@ -2224,7 +2233,11 @@ def book_customer_appointment(customer=None, person_name=None, id_number=None, h
 		doc.custom_visitor_type = "Customer"
 		doc.status = "Open"
 		doc.insert(ignore_permissions=True)
-		frappe.db.set_value("Appointment", doc.name, "workflow_state", "Pending Host Review")
+		from upande_security.api.feature_flags import needs_host_approval
+
+		approval = needs_host_approval("Customer")
+		if approval:
+			frappe.db.set_value("Appointment", doc.name, "workflow_state", "Pending Host Review")
 		frappe.db.commit()
 		return {
 			"name": doc.name,
@@ -2232,7 +2245,8 @@ def book_customer_appointment(customer=None, person_name=None, id_number=None, h
 			"custom_customer": doc.custom_customer,
 			"host_id": host,
 			"scheduled_time": str(doc.scheduled_time),
-			"workflow_state": "Pending Host Review",
+			"workflow_state": "Pending Host Review" if approval else "Open",
+			"approval_required": approval,
 		}
 	except Exception as e:
 		frappe.db.rollback()
@@ -3356,15 +3370,21 @@ def create_contractor_notify(
 		# a module-level import, would silently make a workflow transition
 		# and a doc2.save() live, firing every Appointment on_update hook.
 		# The direct write is now the only path, matching
-		# create_walk_in_notify and notify_host.
-		frappe.db.set_value(
-			"Appointment",
-			appt_name,
-			{
-				"workflow_state": "Pending Host Review",
-				"custom_reporting_status": "Pending Host Review",
-			},
-		)
+		# create_walk_in_notify and notify_host. Skipped where contractors
+		# don't wait for the host (feature_flags.needs_host_approval): the
+		# visit stays Open for badges and check-in.
+		from upande_security.api.feature_flags import needs_host_approval
+
+		approval = needs_host_approval("Contractor")
+		if approval:
+			frappe.db.set_value(
+				"Appointment",
+				appt_name,
+				{
+					"workflow_state": "Pending Host Review",
+					"custom_reporting_status": "Pending Host Review",
+				},
+			)
 		frappe.db.commit()
 
 		host_user_id = host_rec.user_id or ""
@@ -3393,7 +3413,7 @@ def create_contractor_notify(
 		body = body + "<p>Please <strong>approve, reschedule, or reject</strong> this visit in ERPNext.</p>"
 
 		notified = 0
-		if recipient_users:
+		if recipient_users and approval:
 			try:
 				frappe.sendmail(
 					recipients=recipient_users,
@@ -3409,7 +3429,8 @@ def create_contractor_notify(
 			"name": appt_name,
 			"customer_name": contractor_name,
 			"host_id": host,
-			"workflow_state": "Pending Host Review",
+			"workflow_state": "Pending Host Review" if approval else "Open",
+			"approval_required": approval,
 			"notified": notified,
 		}
 	except Exception as e:
