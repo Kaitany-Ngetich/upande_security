@@ -55,6 +55,11 @@ FEATURE_FIELDS = [
 	"feature_staff_categories",
 	"feature_vehicle_trip_details",
 	"feature_gate_record_corrections",
+	# Which kinds of visit wait for the host before check-in, under the
+	# master switch feature_visitor_approval_workflow (see needs_host_approval).
+	"feature_approval_other_visits",
+	"feature_approval_contractors",
+	"feature_approval_customers",
 ]
 
 # Flags that are OFF until someone switches them on. Every other flag counts as
@@ -83,6 +88,26 @@ def get_enabled_features():
 			for field in FEATURE_FIELDS
 		}
 	return frappe.local.security_feature_flags
+
+
+# The visit kinds that can skip host approval, each with its own switch.
+# Regular visitors always follow the master switch alone.
+APPROVAL_SWITCHES = {
+	"Other Visit": "feature_approval_other_visits",
+	"Contractor": "feature_approval_contractors",
+	"Customer": "feature_approval_customers",
+}
+
+
+def needs_host_approval(visitor_type=None):
+	"""True when a visit of this kind must wait for the host before check-in:
+	the approval workflow is on, and - for Other Visits, Contractors and
+	Customers - that kind's own switch is on too. A kind switched off is
+	booked Open: the guard issues its badge and checks it in straight away."""
+	if not is_feature_enabled("feature_visitor_approval_workflow"):
+		return False
+	switch = APPROVAL_SWITCHES.get((visitor_type or "").strip())
+	return is_feature_enabled(switch) if switch else True
 
 
 def is_feature_enabled(name):
