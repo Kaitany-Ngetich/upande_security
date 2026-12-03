@@ -111,6 +111,8 @@
   "tab_command",
   "command_center_section",
   "feature_command_center",
+  "feature_gate_record_corrections",
+  "gate_correction_window_minutes",
   "command_center_extra_users",
   "cctv_section",
   "feature_cctv",
@@ -780,6 +782,24 @@
    "permlevel": 1
   },
   {
+   "default": "0",
+   "fieldname": "feature_gate_record_corrections",
+   "fieldtype": "Check",
+   "permlevel": 1,
+   "label": "Gate Record Corrections (Command Center)",
+   "description": "Security Heads may correct the typed details guards keyed in at the gate (names, IDs, plates, host, purpose, driver, mileage) for a short window after the guard's last action. Gate times and statuses cannot be changed."
+  },
+  {
+   "default": "40",
+   "fieldname": "gate_correction_window_minutes",
+   "fieldtype": "Int",
+   "non_negative": 1,
+   "label": "Gate Correction Window (minutes)",
+   "depends_on": "feature_gate_record_corrections",
+   "permlevel": 1,
+   "description": "How long after a guard's last action on a gate record a Security Head may still correct it."
+  },
+  {
    "fieldname": "command_center_extra_users",
    "fieldtype": "Table",
    "label": "Additional Users (beyond Security Head / System Manager)",
@@ -936,7 +956,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 15:00:00.000000",
+ "modified": "2026-12-03 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

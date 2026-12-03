@@ -54,11 +54,13 @@ FEATURE_FIELDS = [
 	"feature_pipeline_trace",
 	"feature_staff_categories",
 	"feature_vehicle_trip_details",
+	"feature_gate_record_corrections",
 ]
 
 # Flags that are OFF until someone switches them on. Every other flag counts as
 # on while unset (sites that predate a flag keep the behaviour they had).
-DEFAULT_OFF = {"feature_cctv", "feature_pipeline_trace", "feature_staff_categories", "feature_vehicle_trip_details"}
+DEFAULT_OFF = {"feature_cctv", "feature_pipeline_trace", "feature_staff_categories", "feature_vehicle_trip_details",
+	"feature_gate_record_corrections"}
 
 
 def get_enabled_features():
