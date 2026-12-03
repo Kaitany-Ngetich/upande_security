@@ -1,10 +1,11 @@
 """Permanent or Casual staff at the gate, and the department they sign in under.
 
 Both kinds are Employees in HR. Which one a person is:
-- their Employee ID, where a site names its casuals that way: an ID that
+- their Employee ID, where a site numbers staff that way: an ID that
   starts with one of Security Ops Settings > Casual Employee ID Prefixes
-  (e.g. HR-TSK-) is Casual, whatever HR has as their Employment Type - so
-  the gate gets it right without anyone editing employee records;
+  (e.g. HR-TSK-) is Casual, one that starts with a Permanent Employee ID
+  Prefix (e.g. HR-EMP-) is Permanent - whatever HR has as their Employment
+  Type, so the gate gets it right without anyone editing employee records;
 - otherwise their Employment Type: the types listed in Casual Employment
   Types are Casual, and staff with no Employment Type count as Settings >
   "Staff with no Employment Type count as" (Permanent by default).
@@ -24,17 +25,35 @@ PERMANENT, CASUAL = "Permanent", "Casual"
 def _settings():
 	s = frappe.get_cached_doc("Security Ops Settings")
 	types = [t.strip().lower() for t in (s.get("casual_employment_types") or "Casual").splitlines() if t.strip()]
-	prefixes = [p.strip().upper() for p in (s.get("casual_employee_id_prefixes") or "").splitlines() if p.strip()]
+	prefixes = {
+		CASUAL: _prefixes(s.get("casual_employee_id_prefixes")),
+		PERMANENT: _prefixes(s.get("permanent_employee_id_prefixes")),
+	}
 	return set(types), (s.get("unclassified_staff_category") or PERMANENT), prefixes
 
 
+def _prefixes(text):
+	return tuple(p.strip().upper() for p in (text or "").splitlines() if p.strip())
+
+
+def _by_id(employee, prefixes):
+	"""Casual or Permanent from the Employee ID's prefix, None when no prefix
+	matches. The longer matching prefix wins, should one contain the other."""
+	eid = str(employee or "").strip().upper()
+	if not eid or not prefixes:
+		return None
+	hits = [(len(p), cat) for cat, ps in prefixes.items() for p in ps if eid.startswith(p)]
+	return max(hits)[1] if hits else None
+
+
 def category_of(employment_type, employee=None):
-	"""Permanent or Casual for one employee: Casual when their ID starts with
-	a Casual Employee ID Prefix, else by Employment Type (None or blank: the
-	setting for unclassified staff)."""
+	"""Permanent or Casual for one employee: by their ID when it starts with
+	a Casual or Permanent Employee ID Prefix, else by Employment Type (None
+	or blank: the setting for unclassified staff)."""
 	casual_types, unclassified, prefixes = _settings()
-	if employee and prefixes and str(employee).strip().upper().startswith(tuple(prefixes)):
-		return CASUAL
+	by_id = _by_id(employee, prefixes)
+	if by_id:
+		return by_id
 	if not (employment_type or "").strip():
 		return CASUAL if unclassified == CASUAL else PERMANENT
 	return CASUAL if employment_type.strip().lower() in casual_types else PERMANENT
