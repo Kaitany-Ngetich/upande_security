@@ -27,15 +27,30 @@ def set_flag(name, on):
 
 class TestCategory(unittest.TestCase):
 	def test_category_of(self):
-		with patch.object(sc, "_settings", return_value=({"casual", "seasonal"}, "Permanent")):
+		with patch.object(sc, "_settings", return_value=({"casual", "seasonal"}, "Permanent", [])):
 			self.assertEqual(sc.category_of("Casual"), "Casual")
 			self.assertEqual(sc.category_of(" seasonal "), "Casual")
 			self.assertEqual(sc.category_of("Contract"), "Permanent")
 			self.assertEqual(sc.category_of(None), "Permanent")
-		with patch.object(sc, "_settings", return_value=({"casual"}, "Casual")):
+		with patch.object(sc, "_settings", return_value=({"casual"}, "Casual", [])):
 			# Staff HR has not classified follow the setting.
 			self.assertEqual(sc.category_of(""), "Casual")
 			self.assertEqual(sc.category_of("Permanent"), "Permanent")
+
+	def test_category_by_employee_id_prefix(self):
+		# Altura: HR-TSK-... are casuals, with no Employment Type in HR.
+		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent", ["HR-TSK-"])):
+			self.assertEqual(sc.category_of(None, "HR-TSK-KFL-0078"), "Casual")
+			self.assertEqual(sc.category_of(None, "hr-tsk-kfl-0078"), "Casual")
+			# The prefix wins over the Employment Type.
+			self.assertEqual(sc.category_of("Full-time", "HR-TSK-KFL-0078"), "Casual")
+			# Anyone else goes by Employment Type as before.
+			self.assertEqual(sc.category_of(None, "HR-EMP-KFL-0012"), "Permanent")
+			self.assertEqual(sc.category_of("Casual", "HR-EMP-KFL-0012"), "Casual")
+			self.assertEqual(sc.category_of("Contract"), "Permanent")
+		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent", [])):
+			# No prefixes: the ID plays no part.
+			self.assertEqual(sc.category_of(None, "HR-TSK-KFL-0078"), "Permanent")
 
 
 class TestGateRule(unittest.TestCase):
@@ -51,7 +66,7 @@ class TestGateRule(unittest.TestCase):
 		return frappe._dict(name="__no_such_employee__", employment_type=employment_type, department=department)
 
 	def test_permanent_keeps_hr_department(self):
-		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent")):
+		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent", [])):
 			emp = self._emp("Permanent", self.depts[0])
 			rule = sc.gate_rule(emp)
 			self.assertEqual((rule["staff_category"], rule["pick_department"]), ("Permanent", False))
@@ -59,14 +74,14 @@ class TestGateRule(unittest.TestCase):
 			self.assertEqual(sc.resolve_department(emp, self.depts[1]), ("Permanent", self.depts[0]))
 
 	def test_permanent_without_hr_department_picks(self):
-		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent")):
+		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent", [])):
 			emp = self._emp("Permanent", None)
 			self.assertTrue(sc.gate_rule(emp)["pick_department"])
 			self.assertEqual(sc.resolve_department(emp, self.depts[1]), ("Permanent", self.depts[1]))
 			self.assertEqual(sc.resolve_department(emp, None), ("Permanent", None))
 
 	def test_casual_picks_and_falls_back_to_hr(self):
-		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent")):
+		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent", [])):
 			emp = self._emp("Casual", self.depts[0])
 			rule = sc.gate_rule(emp)
 			self.assertEqual((rule["staff_category"], rule["pick_department"]), ("Casual", True))
@@ -76,7 +91,7 @@ class TestGateRule(unittest.TestCase):
 			self.assertEqual(sc.resolve_department(emp, None), ("Casual", self.depts[0]))
 
 	def test_unknown_department_refused(self):
-		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent")):
+		with patch.object(sc, "_settings", return_value=({"casual"}, "Permanent", [])):
 			with self.assertRaises(frappe.ValidationError):
 				sc.resolve_department(self._emp("Casual", None), "No Such Department - X")
 
@@ -99,7 +114,7 @@ class TestSignIn(unittest.TestCase):
 		frappe.db.set_value("Employee", self.permanent.name, {"employment_type": None, "department": self.depts[1]})
 		frappe.db.set_single_value("Security Ops Settings", "feature_staff_checkin", 1)
 		set_flag("feature_staff_categories", True)
-		self.settings = patch.object(sc, "_settings", return_value=({"casual"}, "Permanent"))
+		self.settings = patch.object(sc, "_settings", return_value=({"casual"}, "Permanent", []))
 		self.settings.start()
 
 	def tearDown(self):
