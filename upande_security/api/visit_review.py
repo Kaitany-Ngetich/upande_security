@@ -121,3 +121,138 @@ def review_visit(name, action, scheduled_time=None, new_host=None, note=None):
 		frappe.get_doc(DOCTYPE, name).add_comment("Comment", action + ": " + note)
 
 	return frappe.db.get_value(DOCTYPE, name, ["name", "workflow_state", "scheduled_time", "custom_meet_with"], as_dict=True)
+
+
+# ---------------------------------------------------------------------------
+# My Visitors - the host's own view in the mobile app
+# ---------------------------------------------------------------------------
+
+_MY_VISIT_FIELDS = [
+	"name", "customer_name", "customer_phone_number", "customer_organization",
+	"custom_visitor_type", "scheduled_time", "customer_details", "workflow_state",
+	"custom_check_in_time", "custom_check_out_time", "custom_mode_of_transport",
+	"custom_vehicles_number_plate", "creation",
+]
+_DONE_STATES = ("Visitor Checked Out", "Rejected by Host", "Rejected by Secretary", "Redirected to Another Host")
+
+
+def _my_employee():
+	"""The Employee linked to the caller's login - a host is an employee."""
+	return frappe.db.get_value(
+		"Employee",
+		{"user_id": frappe.session.user, "status": "Active"},
+		["name", "employee_name", "company", "custom_farm"],
+		as_dict=True,
+	)
+
+
+@frappe.whitelist()
+def my_visits():
+	"""The caller's own visits, as their host: those waiting for their
+	decision (with the workflow actions open to them) and today's and
+	upcoming ones. Only visits where the caller is the host - never anyone
+	else's, whatever wider access their roles give them on Desk."""
+	me = _my_employee()
+	if not me:
+		return {"is_host": False, "waiting": [], "upcoming": []}
+
+	since = frappe.utils.add_days(frappe.utils.nowdate(), -REVIEW_WINDOW_DAYS)
+	waiting = []
+	for row in frappe.get_all(
+		DOCTYPE,
+		filters={"custom_meet_with": me.name, "workflow_state": ["in", REVIEW_STATES], "creation": [">=", since]},
+		fields=_MY_VISIT_FIELDS,
+		order_by="creation desc",
+		limit_page_length=100,
+	):
+		try:
+			row.actions = review_actions(row.name, me.name)
+		except Exception:
+			row.actions = []
+		waiting.append(row)
+
+	upcoming = frappe.get_all(
+		DOCTYPE,
+		filters={
+			"custom_meet_with": me.name,
+			"scheduled_time": [">=", frappe.utils.nowdate()],
+			"workflow_state": ["not in", list(REVIEW_STATES) + list(_DONE_STATES)],
+		},
+		fields=_MY_VISIT_FIELDS,
+		order_by="scheduled_time asc",
+		limit_page_length=100,
+	)
+	return {
+		"is_host": True,
+		"employee": me.name,
+		"employee_name": me.employee_name,
+		# Approving needs a workflow role (Visit Approver). Without it the
+		# app explains who to ask instead of offering buttons that fail.
+		"can_review": bool(set(frappe.get_roles()) & {"Visit Approver", "System Manager"}),
+		"waiting": waiting,
+		"upcoming": upcoming,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def host_book_visit(visitor_name=None, phone=None, scheduled_time=None, purpose=None, id_number=None,
+		organization=None, transport=None, plate=None, colour=None):
+	"""A host schedules a visitor to see them. The visit is theirs, so it
+	is approved already (Approved by Host) - the guard checks the visitor in
+	without waiting. Farm and company come from the host's own Employee, so
+	the gate finds it by the visit code the visitor gets by SMS.
+
+	Inserted in the workflow's first state and then moved on with
+	db.set_value, as book_customer_appointment does: the workflow has no
+	named action from Open straight to Approved by Host."""
+	me = _my_employee()
+	if not me:
+		return {"error": _("Your login is not linked to an active Employee, so you cannot host visits.")}
+	visitor_name = (visitor_name or "").strip()
+	phone = (phone or "").strip()
+	if not visitor_name:
+		return {"error": _("Enter the visitor's name.")}
+	if not phone:
+		return {"error": _("Enter the visitor's phone number - their visit code goes to it by SMS.")}
+	if not scheduled_time:
+		return {"error": _("Choose the date and time of the visit.")}
+	when = frappe.utils.get_datetime(scheduled_time)
+	if when < frappe.utils.add_to_date(frappe.utils.now_datetime(), minutes=-5):
+		return {"error": _("The visit time is in the past.")}
+
+	try:
+		doc = frappe.new_doc(DOCTYPE)
+		doc.flags.ignore_mandatory = True
+		doc.customer_name = visitor_name
+		doc.customer_phone_number = phone
+		doc.custom_id_number = (id_number or "").strip() or None
+		doc.customer_organization = (organization or "").strip() or None
+		doc.custom_meet_with = me.name
+		doc.scheduled_time = when
+		doc.customer_details = (purpose or "").strip() or None
+		doc.custom_visitor_type = "Visitor"
+		doc.custom_mode_of_transport = transport or "On Foot"
+		if plate:
+			doc.custom_vehicles_number_plate = plate.strip()
+		if colour:
+			doc.custom_vehicles_colour = colour.strip()
+		doc.custom_company = me.company
+		doc.custom_farmunit = me.custom_farm
+		doc.status = "Open"
+		doc.insert(ignore_permissions=True)
+		frappe.db.set_value(
+			DOCTYPE,
+			doc.name,
+			{"workflow_state": "Approved by Host", "custom_reporting_status": "Approved by Host"},
+		)
+		frappe.db.commit()
+	except Exception as e:
+		frappe.db.rollback()
+		frappe.log_error("host_book_visit", str(e))
+		return {"error": str(e)}
+	return {
+		"name": doc.name,
+		"customer_name": doc.customer_name,
+		"scheduled_time": str(doc.scheduled_time),
+		"workflow_state": "Approved by Host",
+	}

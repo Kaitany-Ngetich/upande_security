@@ -178,3 +178,51 @@ def broadcast_notification(title, body):
 	send_result = _send_expo_push(messages)
 
 	frappe.response["message"] = {"sent_to": len(push_tokens), "push_result": send_result}
+
+
+HOST_AT_GATE_CHANNEL_ID = VISITOR_APPROVED_CHANNEL_ID
+
+
+def notify_host_visitor_at_gate(appointment_name):
+	"""Push to a visit's host when a guard registers their visitor at the
+	gate (create_walk_in / create_walk_in_notify), so a host with the app
+	can approve from My Visitors at once instead of waiting for an email.
+	Hosts without the app get the "Visitor at Reception" SMS instead.
+
+	Never raises - the visitor's registration must not fail over a push. A
+	host registering their own visitor is not told about it."""
+	try:
+		row = frappe.db.get_value(
+			"Appointment",
+			appointment_name,
+			["name", "customer_name", "custom_meet_with", "workflow_state", "owner"],
+			as_dict=True,
+		)
+		if not row or not row.custom_meet_with:
+			return
+		host_user = frappe.db.get_value("Employee", row.custom_meet_with, "user_id")
+		if not host_user or host_user == row.owner:
+			return
+		token = _resolve_owner_push_token(host_user)
+		if not token:
+			return
+		visitor = row.customer_name or "A visitor"
+		waiting = row.workflow_state == "Pending Host Review"
+		_send_expo_push([
+			{
+				"to": token,
+				"priority": "high",
+				"sound": "default",
+				"title": "Visitor at the gate",
+				"body": visitor + (" is waiting at the gate - tap to approve." if waiting else " has arrived at the gate to see you."),
+				"data": {
+					"type": "host_visitor",
+					"appointment_name": row.name,
+					"visitor_name": visitor,
+					"workflow_state": row.workflow_state,
+				},
+				"channelId": HOST_AT_GATE_CHANNEL_ID,
+			}
+		])
+	except Exception as e:
+		frappe.log_error("notify_host_visitor_at_gate", str(e))

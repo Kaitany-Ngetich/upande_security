@@ -1942,6 +1942,11 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 		except Exception:
 			pass
 
+		# The host's phone, if they have the app (never raises).
+		from upande_security.api.notifications import notify_host_visitor_at_gate
+
+		notify_host_visitor_at_gate(doc.name)
+
 		return {
 			"name": doc.name,
 			"customer_name": customer_name,
@@ -2135,6 +2140,12 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 				notified = len(recipient_users)
 			except Exception:
 				pass
+
+		# And a push to the host's phone, which opens their approval in the
+		# app (never raises).
+		from upande_security.api.notifications import notify_host_visitor_at_gate
+
+		notify_host_visitor_at_gate(appt_name)
 
 		return {
 			"name": appt_name,
