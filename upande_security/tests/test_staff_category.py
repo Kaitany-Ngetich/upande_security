@@ -180,6 +180,8 @@ class TestEmployeeLookups(unittest.TestCase):
 	def test_get_employee_has_gate_rule(self):
 		set_flag("feature_staff_categories", True)
 		name = frappe.db.get_value("Employee", {"status": "Active"}, "name")
+		if not name:
+			self.skipTest("No active employee on this site")
 		r = api.get_employee(name)
 		self.assertNotIn("error", r, r)
 		self.assertIn(r["staff_category"], ("Permanent", "Casual"))
