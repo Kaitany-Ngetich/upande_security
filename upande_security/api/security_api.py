@@ -3333,19 +3333,22 @@ def create_contractor_notify(
 
 		if not contractor_name:
 			return {"error": "contractor_name or contractor_ref is required"}
-		if not host:
-			return {"error": "host is required"}
 
-		host_rec = frappe.db.get_value("Employee", host, ["name", "user_id", "employee_name"], as_dict=True)
-		if not host_rec:
-			return {"error": "Host " + host + " not found"}
+		# The host is optional: contractors mostly come to do their work, not
+		# to see someone. Without one, nobody is asked to approve and only the
+		# configured recipients are told.
+		host_rec = None
+		if host:
+			host_rec = frappe.db.get_value("Employee", host, ["name", "user_id", "employee_name"], as_dict=True)
+			if not host_rec:
+				return {"error": "Host " + host + " not found"}
 
 		# Pre-existing debug entry: logs the whole payload (phone, personnel
 		# ID numbers) into Error Log on every call.
-		host_email_dbg = host_rec.user_id or ""
+		host_email_dbg = (host_rec.user_id if host_rec else "") or ""
 		frappe.log_error(
 			title="create_contractor_notify debug",
-			message="Payload: " + str(dict(frappe.form_dict or {})) + "\nHost: " + host + "\nHost email (user_id): " + host_email_dbg,
+			message="Payload: " + str(dict(frappe.form_dict or {})) + "\nHost: " + (host or "-") + "\nHost email (user_id): " + host_email_dbg,
 		)
 
 		valid_transport_modes = ["On Foot", "Vehicle", "Motor Bike"]
@@ -3360,7 +3363,14 @@ def create_contractor_notify(
 		doc.flags.skip_booking_sms = True
 		doc.customer_name = contractor_name
 		doc.customer_email = ""
-		doc.custom_meet_with = host
+		doc.custom_meet_with = host or None
+		# Where it is: the guard's own post, so the gate finds it by farm even
+		# with no host to take a farm from.
+		guard_company, guard_farm = _guard_scope()
+		if guard_company:
+			doc.custom_company = guard_company
+		if guard_farm:
+			doc.custom_farmunit = guard_farm
 		doc.scheduled_time = now_str
 		doc.customer_details = purpose
 		doc.custom_mode_of_transport = transport
@@ -3412,7 +3422,8 @@ def create_contractor_notify(
 		# visit stays Open for badges and check-in.
 		from upande_security.api.feature_flags import needs_host_approval
 
-		approval = needs_host_approval("Contractor")
+		# No host, no one to approve: the visit stays Open.
+		approval = bool(host) and needs_host_approval("Contractor")
 		if approval:
 			frappe.db.set_value(
 				"Appointment",
@@ -3424,12 +3435,16 @@ def create_contractor_notify(
 			)
 		frappe.db.commit()
 
-		host_name = host_rec.employee_name or host
+		host_name = (host_rec.employee_name if host_rec else None) or host
 		# The host and the configured recipients - not every Secretary on the site.
 		recipient_users = _gate_email_recipients(appt_name, host, just_created=True)
 
-		subject = "Contractor: " + contractor_name + " at the gate to see " + host_name
-		body = "<p><strong>" + contractor_name + "</strong> (contractor) has arrived at the gate to see <strong>" + host_name + "</strong></p>"
+		if host_name:
+			subject = "Contractor: " + contractor_name + " at the gate to see " + host_name
+			body = "<p><strong>" + contractor_name + "</strong> (contractor) has arrived at the gate to see <strong>" + host_name + "</strong></p>"
+		else:
+			subject = "Contractor: " + contractor_name + " at the gate"
+			body = "<p><strong>" + contractor_name + "</strong> (contractor) has arrived at the gate.</p>"
 		if purpose:
 			body = body + "<p>Purpose: " + purpose + "</p>"
 		if plate:

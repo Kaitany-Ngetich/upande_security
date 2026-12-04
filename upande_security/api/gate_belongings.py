@@ -41,10 +41,15 @@ EXIT_INSIDE = "Inside"
 EXIT_LEFT = "Left with owner"
 EXIT_NOT_SEEN = "Not seen leaving"
 EXIT_WITH_DOCUMENT = "Left with document"
+# Materials a contractor brings for the job are used up on site: recorded at
+# entry, never expected back at exit (mark_exit only checks rows Inside).
+EXIT_USED_ON_SITE = "Used on site"
+KIND_MATERIALS = "Materials for the job"
+ITEM_KINDS = ("Personal item", "Tool / Equipment", KIND_MATERIALS)
 
 _ITEM_FIELDS = [
 	"name", "carried_by", "item", "qty", "serial_notes", "declared_at", "exit_status",
-	"exit_time", "exit_checked_by", "supporting_document", "supporting_document_file",
+	"exit_time", "exit_checked_by", "supporting_document", "supporting_document_file", "item_kind",
 ]
 
 
@@ -74,12 +79,14 @@ def clean_items(items):
 			qty = int(it.get("qty") or 1)
 		except (TypeError, ValueError):
 			qty = 1
+		kind = _clean(it.get("item_kind"))
 		rows.append(
 			{
 				"item": item,
 				"qty": max(qty, 1),
 				"serial_notes": _clean(it.get("serial_notes")),
 				"carried_by": _clean(it.get("carried_by")),
+				"item_kind": kind if kind in ITEM_KINDS else None,
 			}
 		)
 	return rows
@@ -102,7 +109,7 @@ def replace_items(reference_doctype, reference_name, rows, party):
 		doc.reference_doctype = reference_doctype
 		doc.reference_name = reference_name
 		doc.declared_at = "Entry"
-		doc.exit_status = EXIT_INSIDE
+		doc.exit_status = EXIT_USED_ON_SITE if row.get("item_kind") == KIND_MATERIALS else EXIT_INSIDE
 		doc.entry_time = now
 		doc.recorded_by = frappe.session.user
 		doc.insert(ignore_permissions=True)
