@@ -205,6 +205,9 @@ doc_events = {
 		# host's own "Visitor at Reception" Notification.
 		"after_insert": [
 			"upande_security.api.appointment_recipients.notify_extra_recipients",
+			# A visit booked ahead of time is approved by the booking itself;
+			# only gate walk-ins wait for the host (appointment_events).
+			"upande_security.api.appointment_events.approve_booked_visit",
 			# Visit code SMS to the visitor for a scheduled (not gate-created)
 			# visit - see api/visitor_sms.py.
 			"upande_security.api.visitor_sms.on_appointment_insert",
@@ -911,7 +914,9 @@ fixtures = [
                 "name",
                 "in",
                 [
-                    "Visitor at Reception - Host & Secretary SMS",
+                    # "Visitor at Reception - Host & Secretary SMS" is no longer
+                    # shipped: each site keeps its own (switched on, recipients
+                    # and condition), which a migrate used to reset.
                     # One alert for every company. A site may keep its own
                     # "Visitor at Reception - Host Alert (<Company>)" in its
                     # database; the generic one then stays out of its way.

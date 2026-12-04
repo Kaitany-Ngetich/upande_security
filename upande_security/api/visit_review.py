@@ -243,7 +243,7 @@ def host_book_visit(visitor_name=None, phone=None, scheduled_time=None, purpose=
 		frappe.db.set_value(
 			DOCTYPE,
 			doc.name,
-			{"workflow_state": "Approved by Host", "custom_reporting_status": "Approved by Host"},
+			{"workflow_state": "Approved by Host", "custom_reporting_status": "Scheduled"},
 		)
 		frappe.db.commit()
 	except Exception as e:

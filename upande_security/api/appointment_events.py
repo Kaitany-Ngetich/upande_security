@@ -46,14 +46,63 @@ def clear_appointment_party_before_insert(doc, method=None):
 HOST_EMAIL_FIELDS = ("user_id", "prefered_email", "company_email", "personal_email")
 
 
+def international_phone(number):
+	"""A Kenyan phone number in the 2547XXXXXXXX form SMS gateways need:
+	"0723 732452", "+254723732452" and "723732452" all become "254723732452".
+	A number that is not a Kenyan mobile in any of those shapes comes back as
+	its digits, unchanged - never guessed at."""
+	digits = "".join(ch for ch in str(number or "") if ch.isdigit())
+	if len(digits) == 10 and digits.startswith("0"):
+		return "254" + digits[1:]
+	if len(digits) == 9 and digits[0] in "17":
+		return "254" + digits
+	return digits
+
+
 def set_host_email(doc, method=None):
 	"""Before Save: fill custom_meet_with_email from the host Employee when the
 	user_id fetch left it empty. Runs after Frappe's own fetch_from, so a host
-	with a system user keeps that address."""
+	with a system user keeps that address.
+
+	Also puts the host's number (custom_host_whatsapp_no, fetched from their
+	Employee's cell_number, usually typed as 07...) in 2547... form: the "Visitor
+	at Reception" SMS is sent to it as it is, and the gateway drops 07...
+	numbers. Only the format changes - unlike appointment_host_wa_number,
+	which is kept unwired."""
+	if doc.get("custom_host_whatsapp_no"):
+		doc.custom_host_whatsapp_no = international_phone(doc.custom_host_whatsapp_no) or doc.custom_host_whatsapp_no
 	if not doc.get("custom_meet_with") or doc.get("custom_meet_with_email"):
 		return
 	emails = frappe.db.get_value("Employee", doc.custom_meet_with, HOST_EMAIL_FIELDS, as_dict=True) or {}
 	doc.custom_meet_with_email = next((emails[f] for f in HOST_EMAIL_FIELDS if emails.get(f)), None)
+
+
+def approve_booked_visit(doc, method=None):
+	"""After Insert: a visit booked ahead of time - in Desk, by the host, by a
+	secretary - is approved by the booking itself, so the gate checks the
+	visitor in without asking the host again. Only visitors who turn up
+	unannounced need the host's OK: those are registered at the gate, which
+	marks them (doc.flags.skip_booking_sms; the app's request key on Notify
+	host; a check-in time on a straight walk-in) and they are left alone.
+	Kinds that skip host approval altogether stay Open (needs_host_approval).
+	Set directly, as book_customer_appointment does: the workflow has no named
+	action from Open to Approved by Host."""
+	from upande_security.api.feature_flags import needs_host_approval
+
+	if doc.flags.skip_booking_sms or doc.get("custom_idempotency_key") or doc.get("custom_check_in_time"):
+		return
+	if (doc.get("workflow_state") or "Open") != "Open":
+		return
+	if not needs_host_approval(doc.get("custom_visitor_type") or "Visitor"):
+		return
+	frappe.db.set_value(
+		"Appointment",
+		doc.name,
+		"workflow_state",
+		"Approved by Host",
+		update_modified=False,
+	)
+	doc.workflow_state = "Approved by Host"
 
 
 def clear_stale_event_participant(doc, method=None):
