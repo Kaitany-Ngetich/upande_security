@@ -1830,7 +1830,8 @@ def check_out_visitor(name=None):
 @frappe.whitelist()
 def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, host=None,
 		purpose=None, organization=None, transport=None, plate=None, colour=None,
-		driver_name=None, driver_phone=None, passengers=None, visitor_type=None, other_visit_type=None):
+		driver_name=None, driver_phone=None, passengers=None, visitor_type=None, other_visit_type=None,
+		personnel=None):
 	"""Create an already-checked-in walk-in Appointment (Server Script 'Create Walk In', allow_guest=0).
 
 	scheduled_time is ALWAYS server now + 15 min; any client value (there is
@@ -1934,6 +1935,10 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 		if resolved_farm:
 			doc.custom_farmunit = resolved_farm
 
+		# Everyone the visitor brought (an Other Visit's service team): the
+		# Personnel Sent table, as on contractor visits.
+		for row in _personnel_rows(personnel):
+			doc.append("custom_contractor_personnel", row)
 		doc.insert(ignore_permissions=True)
 		frappe.db.commit()
 		_walk_in_unlock(lock)
@@ -1985,6 +1990,32 @@ def _host_email_recipients(host):
 	return [email] if email else []
 
 
+def _personnel_rows(raw):
+	"""Rows for the visit's Personnel Sent table (Contractor Personnel) from a
+	JSON array of {full_name, id_number, is_team_leader}. Rows without a name
+	are skipped; malformed input yields no rows. Shared by contractors and
+	Other Visits (a service provider sending a team)."""
+	rows = []
+	if not raw:
+		return rows
+	try:
+		parsed = frappe.utils.parse_json(raw) if isinstance(raw, str) else raw
+		for row in parsed or []:
+			if not isinstance(row, dict):
+				continue
+			full_name = str(row.get("full_name") or "").strip()
+			if not full_name:
+				continue
+			rows.append({
+				"full_name": full_name,
+				"id_number": str(row.get("id_number") or "").strip(),
+				"is_team_leader": 1 if row.get("is_team_leader") else 0,
+			})
+	except Exception:
+		return []
+	return rows
+
+
 def _gate_email_recipients(appointment, host, just_created=False):
 	"""[email] for a "visitor at the gate" email: the host, plus the people on
 	Security Ops Settings > Appointment Notification Recipients for the
@@ -2016,7 +2047,8 @@ def _gate_email_recipients(appointment, host, just_created=False):
 @frappe.whitelist()
 def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=None,
 		organization=None, host=None, purpose=None, transport=None, plate=None,
-		colour=None, idempotency_key=None, passengers=None, visitor_type=None, other_visit_type=None):
+		colour=None, idempotency_key=None, passengers=None, visitor_type=None, other_visit_type=None,
+		personnel=None):
 	"""Create a walk-in Appointment that goes to host review and emails host + secretaries
 	(Server Script 'Create Walk In Notify', allow_guest=0).
 
@@ -2139,6 +2171,10 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 				pass
 		doc.status = "Open"
 		doc.custom_reporting_status = "Scheduled"
+		# Everyone the visitor brought (an Other Visit's service team): the
+		# Personnel Sent table, as on contractor visits.
+		for row in _personnel_rows(personnel):
+			doc.append("custom_contractor_personnel", row)
 		doc.insert(ignore_permissions=True)
 		appt_name = doc.name
 
@@ -3290,31 +3326,7 @@ def create_contractor_notify(
 		# Unlike the others this one is not stripped in the original.
 		passengers_raw = str(passengers) if passengers is not None else ""
 
-		personnel_rows = []
-		if personnel_raw:
-			try:
-				parsed = frappe.utils.parse_json(personnel_raw)
-				if parsed:
-					for row in parsed:
-						try:
-							full_name = str(row["full_name"] or "").strip()
-						except (KeyError, TypeError):
-							full_name = ""
-						if not full_name:
-							continue
-						try:
-							id_number = str(row["id_number"] or "").strip()
-						except (KeyError, TypeError):
-							id_number = ""
-						try:
-							is_team_leader = 1 if row["is_team_leader"] else 0
-						except (KeyError, TypeError):
-							is_team_leader = 0
-						personnel_rows.append(
-							{"full_name": full_name, "id_number": id_number, "is_team_leader": is_team_leader}
-						)
-			except Exception:
-				personnel_rows = []
+		personnel_rows = _personnel_rows(personnel_raw)
 
 		if not contractor_name and contractor_ref:
 			contractor_name = frappe.db.get_value("Supplier", contractor_ref, "supplier_name") or contractor_ref
