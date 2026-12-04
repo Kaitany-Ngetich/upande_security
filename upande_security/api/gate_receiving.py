@@ -380,6 +380,7 @@ def _verify_receiving_one(
 	gate=None,
 	items=None,
 	delivery_group=None,
+	purpose=None,
 ):
 	"""Core single-PO verification: creates the actual audit record — a NEW
 	Gate Receiving Verification document, never an edit to the Purchase
@@ -409,6 +410,8 @@ def _verify_receiving_one(
 	doc.farm = _farm_for_this_guard()
 	doc.gate_arrival_time = frappe.utils.now_datetime()
 	doc.remarks = remarks
+	if purpose and frappe.get_meta("Gate Receiving Verification").has_field("visit_purpose"):
+		doc.visit_purpose = (purpose or "").strip() or None
 	doc.delivery_group = delivery_group
 	doc.insert(ignore_permissions=True)
 	if not doc.delivery_group:
@@ -465,7 +468,8 @@ def _verify_receiving_one(
 
 @frappe.whitelist()
 def verify_receiving_at_gate(
-	reference, gate_verification_status, vehicle_no=None, driver_name=None, remarks=None, gate=None, items=None
+	reference, gate_verification_status, vehicle_no=None, driver_name=None, remarks=None, gate=None, items=None,
+	purpose=None,
 ):
 	require_feature("feature_gate_receiving")
 	reference = (reference or "").strip()
@@ -474,13 +478,14 @@ def verify_receiving_at_gate(
 		frappe.throw(_("gate_verification_status must be 'Verified' or 'Rejected'."))
 
 	frappe.response["message"] = _verify_receiving_one(
-		reference, gate_verification_status, vehicle_no, driver_name, remarks, gate, items=items
+		reference, gate_verification_status, vehicle_no, driver_name, remarks, gate, items=items, purpose=purpose
 	)
 
 
 @frappe.whitelist()
 def verify_receiving_at_gate_bulk(
-	references, gate_verification_status, vehicle_no=None, driver_name=None, remarks=None, gate=None, items=None
+	references, gate_verification_status, vehicle_no=None, driver_name=None, remarks=None, gate=None, items=None,
+	purpose=None,
 ):
 	"""Same as verify_receiving_at_gate, but for every PO the guard selected
 	off one Supplier Badge scan in one action — one driver can be carrying
@@ -524,6 +529,7 @@ def verify_receiving_at_gate_bulk(
 				gate,
 				items=None if group else items,
 				delivery_group=group,
+				purpose=purpose,
 			)
 			if not group and result.get("name"):
 				group = result["name"]
