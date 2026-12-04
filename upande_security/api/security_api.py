@@ -1974,6 +1974,45 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 		_walk_in_unlock(lock)
 		frappe.log_error("create_walk_in", str(e))
 		return {"error": str(e)}
+def _host_email_recipients(host):
+	"""[email] to tell a host their visitor is at the gate: their user login,
+	else the email on their Employee record (most farm staff have no login).
+	Empty when the host has neither."""
+	from upande_security.api.appointment_events import HOST_EMAIL_FIELDS
+
+	row = frappe.db.get_value("Employee", host, list(HOST_EMAIL_FIELDS), as_dict=True) or {}
+	email = next((row.get(f) for f in HOST_EMAIL_FIELDS if row.get(f)), None)
+	return [email] if email else []
+
+
+def _gate_email_recipients(appointment, host, just_created=False):
+	"""[email] for a "visitor at the gate" email: the host, plus the people on
+	Security Ops Settings > Appointment Notification Recipients for the
+	visit's farm (appointment_recipients.resolve_recipients). Not every
+	Secretary any more.
+
+	just_created: the visit was registered in this same request. Where
+	feature_appointment_extra_recipients is on, those listed people were
+	already sent the "new appointment" copy by its after_insert hook, so they
+	are left off here rather than mailed twice."""
+	out = _host_email_recipients(host) if host else []
+	from upande_security.api.feature_flags import is_feature_enabled
+
+	if just_created and is_feature_enabled("feature_appointment_extra_recipients"):
+		return out
+	try:
+		from upande_security.api.appointment_recipients import resolve_recipients
+
+		seen = {e.lower() for e in out}
+		for email in resolve_recipients(frappe.get_doc("Appointment", appointment))["emails"]:
+			if email.lower() not in seen:
+				seen.add(email.lower())
+				out.append(email)
+	except Exception:
+		frappe.log_error("gate email recipients", frappe.get_traceback())
+	return out
+
+
 @frappe.whitelist()
 def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=None,
 		organization=None, host=None, purpose=None, transport=None, plate=None,
@@ -2000,11 +2039,10 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 	Switching to apply_workflow would change what is written (it would not
 	set custom_reporting_status), so do it only as a deliberate change.
 
-	Secretary recipients are scoped to the host's company through User
-	Permission(Company). An unscoped "role = Secretary" query also matches
-	every dev/admin test account (they hold every role), which used to CC
-	Upande's own dev team on real walk-ins. The email send is best-effort:
-	failure leaves notified=0 but the appointment still stands.
+	The email goes to the host and to the people on Security Ops Settings >
+	Appointment Notification Recipients (_gate_email_recipients) - no longer
+	to the company's Secretaries, who were copied on every walk-in. The send is best-effort: failure leaves
+	notified=0 but the appointment still stands.
 	"""
 	from upande_security.api.gate_movement import require_check_in_out
 	require_check_in_out()
@@ -2122,27 +2160,10 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 		frappe.db.commit()
 		_walk_in_unlock(lock)
 
-		host_user_id = host_rec.user_id or ""
 		host_name = host_rec.employee_name or host
-		recipient_users = []
-		if host_user_id:
-			recipient_users.append(host_user_id)
-
-		try:
-			if host_rec.company:
-				sec_rows = frappe.db.sql(
-					"SELECT DISTINCT up.user FROM `tabUser Permission` up "
-					"JOIN `tabHas Role` hr ON hr.parent = up.user AND hr.role = 'Secretary' "
-					"WHERE up.allow = 'Company' AND up.for_value = %s "
-					"AND up.user NOT IN ('Administrator', 'Guest')",
-					(host_rec.company,),
-					as_dict=False,
-				)
-				for row in sec_rows:
-					if row and row[0] and row[0] not in recipient_users:
-						recipient_users.append(row[0])
-		except Exception:
-			pass
+		# The host and the configured recipients - not every Secretary of the
+		# company, who were copied on each walk-in whatever it had to do with them.
+		recipient_users = _gate_email_recipients(appt_name, host, just_created=True)
 
 		subject = "Walk-in Visitor: " + customer_name + " at the gate to see " + host_name
 		body = "<p><strong>" + customer_name + "</strong> (walk-in) has arrived at the gate to see <strong>" + host_name + "</strong></p>"
@@ -2398,21 +2419,10 @@ def notify_host(name=None):
 		)
 		frappe.db.commit()
 
-		recipient_users = []
-		host_user_id = r.host_user_id or ""
-		if host_user_id:
-			recipient_users.append(host_user_id)
-
-		try:
-			sec_rows = frappe.db.sql(
-				"SELECT DISTINCT parent FROM `tabHas Role` WHERE role = 'Secretary' AND parent NOT IN ('Administrator', 'Guest')",
-				as_dict=False,
-			)
-			for row in sec_rows:
-				if row and row[0] and row[0] not in recipient_users:
-					recipient_users.append(row[0])
-		except Exception:
-			pass
+		# The host and the configured recipients - not every Secretary on the site.
+		recipient_users = _gate_email_recipients(name, r.custom_meet_with)
+		if not recipient_users and r.host_user_id:
+			recipient_users = [r.host_user_id]
 
 		notified = 0
 		visitor_name = r.customer_name or name
@@ -3402,22 +3412,9 @@ def create_contractor_notify(
 			)
 		frappe.db.commit()
 
-		host_user_id = host_rec.user_id or ""
 		host_name = host_rec.employee_name or host
-		recipient_users = []
-		if host_user_id:
-			recipient_users.append(host_user_id)
-
-		try:
-			sec_rows = frappe.db.sql(
-				"SELECT DISTINCT parent FROM `tabHas Role` WHERE role = 'Secretary' AND parent NOT IN ('Administrator', 'Guest')",
-				as_dict=False,
-			)
-			for row in sec_rows:
-				if row and row[0] and row[0] not in recipient_users:
-					recipient_users.append(row[0])
-		except Exception:
-			pass
+		# The host and the configured recipients - not every Secretary on the site.
+		recipient_users = _gate_email_recipients(appt_name, host, just_created=True)
 
 		subject = "Contractor: " + contractor_name + " at the gate to see " + host_name
 		body = "<p><strong>" + contractor_name + "</strong> (contractor) has arrived at the gate to see <strong>" + host_name + "</strong></p>"

@@ -13,12 +13,12 @@ PHONE_FIELDS = ("cell_number", "custom_phone_number")
 
 def employee_contact(employee):
 	"""(email, phone) for an Employee, trying each field in turn and finally
-	the linked User's own email."""
-	row = frappe.db.get_value(
-		"Employee", employee,
-		["user_id"] + list(EMAIL_FIELDS) + list(PHONE_FIELDS),
-		as_dict=True,
-	) or {}
+	the linked User's own email. Only fields the site's Employee actually has
+	are read: custom_phone_number is a custom field some sites never added,
+	and asking for it there failed the whole Security Ops Settings save."""
+	meta = frappe.get_meta("Employee")
+	fields = [f for f in ("user_id",) + EMAIL_FIELDS + PHONE_FIELDS if meta.has_field(f)]
+	row = frappe.db.get_value("Employee", employee, fields, as_dict=True) or {}
 	email = next((row.get(f) for f in EMAIL_FIELDS if row.get(f)), None)
 	if not email and row.get("user_id"):
 		email = frappe.db.get_value("User", row["user_id"], "email")
