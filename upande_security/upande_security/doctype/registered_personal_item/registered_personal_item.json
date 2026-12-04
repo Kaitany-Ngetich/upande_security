@@ -16,6 +16,7 @@
   "company",
   "item_section",
   "item",
+  "item_kind",
   "qty",
   "serial_notes",
   "column_break_in",
@@ -112,6 +113,14 @@
    "reqd": 1
   },
   {
+   "fieldname": "item_kind",
+   "fieldtype": "Select",
+   "label": "Type",
+   "options": "\nPersonal item\nTool / Equipment\nMaterials for the job",
+   "in_list_view": 1,
+   "description": "Materials for the job are used up on site: they are not checked at exit."
+  },
+  {
    "default": "1",
    "fieldname": "qty",
    "fieldtype": "Int",
@@ -159,7 +168,7 @@
    "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Exit Status",
-   "options": "Inside\nLeft with owner\nNot seen leaving\nLeft with document"
+   "options": "Inside\nLeft with owner\nNot seen leaving\nLeft with document\nUsed on site"
   },
   {
    "fieldname": "exit_time",
@@ -191,7 +200,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-10-21 10:00:00.000000",
+ "modified": "2026-12-04 12:54:59.118839",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Registered Personal Item",

@@ -1335,7 +1335,7 @@ def access_alerts(from_date=None, to_date=None, company=None, farm=None, attempt
 # --- personal items carried through the gate ------------------------------------------
 
 RPI = "Registered Personal Item"
-EXIT_STATES = ("Inside", "Left with owner", "Not seen leaving", "Left with document")
+EXIT_STATES = ("Inside", "Left with owner", "Not seen leaving", "Left with document", "Used on site")
 
 
 @frappe.whitelist()
@@ -1355,7 +1355,7 @@ def personal_items(from_date=None, to_date=None, company=None, farm=None, exit_s
 	filters = base + ([["exit_status", "=", exit_status]] if exit_status in EXIT_STATES else [])
 	total, start, rows = _page(RPI, filters, ["name", "party_type", "carried_by", "employee", "supplier", "reference_doctype",
 		"reference_name", "farm", "company", "item", "qty", "serial_notes", "declared_at", "entry_time", "recorded_by",
-		"exit_status", "exit_time", "exit_checked_by", "supporting_document", "supporting_document_file"],
+		"exit_status", "exit_time", "exit_checked_by", "supporting_document", "supporting_document_file", "item_kind"],
 		"entry_time desc", start, page_length)
 	return {"from_date": from_date, "to_date": to_date, "counts": counts, "total": total, "start": start, "rows": rows,
 		"can_edit": frappe.has_permission(RPI, "write")}
