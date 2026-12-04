@@ -23,6 +23,7 @@
   "column_break_2",
   "gate_departure_time",
   "supplier_badge",
+  "visit_purpose",
   "remarks",
   "delivery_group",
   "receipt_section",
@@ -138,6 +139,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "visit_purpose",
+   "fieldtype": "Data",
+   "label": "Purpose of Visit",
+   "in_list_view": 0,
+   "description": "Picked at the gate from Security Ops Settings > Visit Purposes (or typed in)."
+  },
+  {
    "fieldname": "remarks",
    "fieldtype": "Small Text",
    "label": "Remarks"
@@ -191,7 +199,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-18 10:00:00.000000",
+ "modified": "2026-12-04 12:00:36.427858",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Gate Receiving Verification",
