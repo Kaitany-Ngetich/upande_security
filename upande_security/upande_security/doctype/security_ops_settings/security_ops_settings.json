@@ -47,6 +47,8 @@
   "feature_host_receipt_confirmation",
   "visitor_features_col",
   "feature_contractor_checkin",
+  "visit_purposes_section",
+  "visit_purposes",
   "visitor_sms_section",
   "feature_visitor_sms_otp",
   "visitor_booking_sms_template",
@@ -420,6 +422,17 @@
    "fieldtype": "Check",
    "label": "Contractor Gate Check-in",
    "permlevel": 1
+  },
+  {
+   "fieldname": "visit_purposes_section",
+   "fieldtype": "Section Break",
+   "label": "Visit Purposes"
+  },
+  {
+   "fieldname": "visit_purposes",
+   "fieldtype": "Small Text",
+   "label": "Visit Purposes",
+   "description": "The purposes a guard picks from on the gate app's visitor form, one per line (e.g. Meeting, Delivery, Interview). The app adds \"Other…\" for anything not listed. Empty: Purpose stays free text."
   },
   {
    "fieldname": "visitor_sms_section",
@@ -999,7 +1012,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-03 20:39:36.846063",
+ "modified": "2026-12-04 10:04:52.872853",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

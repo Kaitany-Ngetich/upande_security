@@ -476,10 +476,25 @@ def get_session_info():
 		for flag_name, on in get_enabled_features().items():
 			features.setdefault(flag_name, on)
 
+		# The purposes the visitor form offers (Security Ops Settings > Visit
+		# Purposes, one per line); empty keeps Purpose as free text.
+		# A site that set its purposes through the temporary custom field
+		# (custom_visit_purposes, before this setting existed) keeps them.
+		visit_purposes = []
+		meta = frappe.get_meta("Security Ops Settings")
+		for field in ("visit_purposes", "custom_visit_purposes"):
+			if not meta.has_field(field):
+				continue
+			text = frappe.db.get_single_value("Security Ops Settings", field) or ""
+			visit_purposes = list(dict.fromkeys(p.strip() for p in text.splitlines() if p.strip()))
+			if visit_purposes:
+				break
+
 		return {
 			"user": user,
 			"full_name": full_name,
 			"roles": roles,
+			"visit_purposes": visit_purposes,
 			"is_gate_guard": "Gate Guard" in roles,
 			# Only gate roles check people in or out; hosts schedule and
 			# approve (gate_movement.CHECK_IN_OUT_ROLES). The app hides the
