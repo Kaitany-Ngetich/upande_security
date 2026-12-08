@@ -1,0 +1,192 @@
+{
+ "actions": [],
+ "creation": "2026-12-08 14:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-08 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Security",
+ "name": "Occurrence Book Entry",
+ "owner": "Administrator",
+ "sort_field": "entry_time",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "OB-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)",
+ "track_changes": 1,
+ "title_field": "details",
+ "search_fields": "farm,category,guard_name",
+ "fields": [
+  {
+   "fieldname": "ob_number",
+   "fieldtype": "Int",
+   "label": "OB No.",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Numbered per farm, from 1 each year - like the paper Occurrence Book."
+  },
+  {
+   "fieldname": "entry_time",
+   "fieldtype": "Datetime",
+   "label": "Time",
+   "reqd": 1,
+   "default": "Now",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "category",
+   "fieldtype": "Select",
+   "label": "Category",
+   "options": "Routine\nPatrol\nVisitor\nVehicle\nKeys / Equipment\nPower / Utilities\nSuspicious Activity\nIncident\nHandover\nTakeover\nCorrection\nOther",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "col_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "farm",
+   "fieldtype": "Link",
+   "options": "Farm",
+   "label": "Farm",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "post",
+   "fieldtype": "Data",
+   "label": "Post / Gate",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "details_section",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "details",
+   "fieldtype": "Text",
+   "label": "What happened",
+   "reqd": 1
+  },
+  {
+   "fieldname": "photo",
+   "fieldtype": "Attach Image",
+   "label": "Photo"
+  },
+  {
+   "fieldname": "who_section",
+   "fieldtype": "Section Break",
+   "label": "Recorded by"
+  },
+  {
+   "fieldname": "guard_user",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Guard Login",
+   "read_only": 1
+  },
+  {
+   "fieldname": "guard_name",
+   "fieldtype": "Data",
+   "label": "Guard",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shift",
+   "fieldtype": "Link",
+   "options": "Security Guard Shift Assignment",
+   "label": "Shift",
+   "read_only": 1
+  },
+  {
+   "fieldname": "links_section",
+   "fieldtype": "Section Break",
+   "label": "Linked"
+  },
+  {
+   "fieldname": "incident",
+   "fieldtype": "Link",
+   "options": "Incident Report",
+   "label": "Incident Report"
+  },
+  {
+   "fieldname": "handover",
+   "fieldtype": "Link",
+   "options": "Shift Handover",
+   "label": "Handover",
+   "read_only": 1
+  },
+  {
+   "fieldname": "col_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "correction_of",
+   "fieldtype": "Link",
+   "options": "Occurrence Book Entry",
+   "label": "Corrects Entry",
+   "description": "An OB entry is never edited: a mistake is put right by a new entry pointing at it."
+  }
+ ],
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 0,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 0,
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Security Head",
+   "share": 0,
+   "write": 0
+  }
+ ],
+ "description": "The guards' running log of the shift, numbered per farm like the paper Occurrence Book.",
+ "field_order": [
+  "ob_number",
+  "entry_time",
+  "category",
+  "col_1",
+  "farm",
+  "post",
+  "details_section",
+  "details",
+  "photo",
+  "who_section",
+  "guard_user",
+  "guard_name",
+  "col_2",
+  "shift",
+  "links_section",
+  "incident",
+  "handover",
+  "col_3",
+  "correction_of"
+ ]
+}

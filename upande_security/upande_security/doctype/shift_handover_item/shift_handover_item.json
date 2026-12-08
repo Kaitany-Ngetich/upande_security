@@ -1,0 +1,67 @@
+{
+ "actions": [],
+ "creation": "2026-12-08 14:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-08 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Security",
+ "name": "Shift Handover Item",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "permissions": [],
+ "fields": [
+  {
+   "fieldname": "item",
+   "fieldtype": "Data",
+   "label": "Item",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "expected_qty",
+   "fieldtype": "Int",
+   "label": "Expected",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "qty",
+   "fieldtype": "Int",
+   "label": "Handed Over",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "condition",
+   "fieldtype": "Select",
+   "label": "Condition",
+   "options": "Good\nNeeds Attention\nMissing",
+   "default": "Good",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "received",
+   "fieldtype": "Check",
+   "label": "Received",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "remark",
+   "fieldtype": "Data",
+   "label": "Remark",
+   "in_list_view": 1
+  }
+ ],
+ "field_order": [
+  "item",
+  "expected_qty",
+  "qty",
+  "condition",
+  "received",
+  "remark"
+ ]
+}

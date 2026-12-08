@@ -1,0 +1,230 @@
+{
+ "actions": [],
+ "creation": "2026-12-08 14:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-08 14:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Security",
+ "name": "Shift Handover",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "HO-.YYYY.-.#####",
+ "naming_rule": "Expression (old style)",
+ "track_changes": 1,
+ "search_fields": "farm,outgoing_name,incoming_name,status",
+ "fields": [
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Pending\nAccepted\nDisputed\nCancelled",
+   "default": "Pending",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "farm",
+   "fieldtype": "Link",
+   "options": "Farm",
+   "label": "Farm",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "post",
+   "fieldtype": "Data",
+   "label": "Post / Gate",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "col_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "handed_over_at",
+   "fieldtype": "Datetime",
+   "label": "Handed Over At",
+   "read_only": 1,
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "responded_at",
+   "fieldtype": "Datetime",
+   "label": "Taken Over At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "out_section",
+   "fieldtype": "Section Break",
+   "label": "Outgoing"
+  },
+  {
+   "fieldname": "outgoing_user",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Outgoing Login",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "outgoing_name",
+   "fieldtype": "Data",
+   "label": "Outgoing Guard",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "outgoing_shift",
+   "fieldtype": "Link",
+   "options": "Security Guard Shift Assignment",
+   "label": "Outgoing Shift",
+   "read_only": 1
+  },
+  {
+   "fieldname": "col_2",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "incoming_user",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Incoming Login",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "incoming_name",
+   "fieldtype": "Data",
+   "label": "Incoming Guard",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "incoming_shift",
+   "fieldtype": "Link",
+   "options": "Security Guard Shift Assignment",
+   "label": "Incoming Shift",
+   "read_only": 1
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Equipment"
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Table",
+   "options": "Shift Handover Item",
+   "label": "Items"
+  },
+  {
+   "fieldname": "notes_section",
+   "fieldtype": "Section Break",
+   "label": "For the next shift"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Text",
+   "label": "Pending Issues / Notes",
+   "read_only": 1
+  },
+  {
+   "fieldname": "summary",
+   "fieldtype": "Small Text",
+   "label": "Shift Summary",
+   "read_only": 1
+  },
+  {
+   "fieldname": "response_note",
+   "fieldtype": "Small Text",
+   "label": "Incoming Guard's Note",
+   "read_only": 1
+  },
+  {
+   "fieldname": "col_3",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "shift_start",
+   "fieldtype": "Datetime",
+   "label": "Shift Start",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shift_end",
+   "fieldtype": "Datetime",
+   "label": "Shift End",
+   "read_only": 1
+  },
+  {
+   "fieldname": "summary_json",
+   "fieldtype": "JSON",
+   "label": "Summary Data",
+   "read_only": 1,
+   "hidden": 1
+  }
+ ],
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 0,
+   "write": 1
+  },
+  {
+   "create": 0,
+   "delete": 0,
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Security Head",
+   "share": 0,
+   "write": 0
+  }
+ ],
+ "description": "A guard handing the post over to the next guard: equipment, open issues and the shift's summary, accepted or disputed by the incoming guard.",
+ "field_order": [
+  "status",
+  "farm",
+  "post",
+  "col_1",
+  "handed_over_at",
+  "responded_at",
+  "out_section",
+  "outgoing_user",
+  "outgoing_name",
+  "outgoing_shift",
+  "col_2",
+  "incoming_user",
+  "incoming_name",
+  "incoming_shift",
+  "items_section",
+  "items",
+  "notes_section",
+  "notes",
+  "summary",
+  "response_note",
+  "col_3",
+  "shift_start",
+  "shift_end",
+  "summary_json"
+ ]
+}

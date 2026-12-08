@@ -94,6 +94,9 @@
   "playback_include_on_duty",
   "playback_col",
   "playback_max_window_days",
+  "occurrence_book_section",
+  "feature_occurrence_book",
+  "post_equipment",
   "tab_alerts",
   "alert_features_section",
   "feature_security_alerts",
@@ -1008,12 +1011,33 @@
    "fieldtype": "Table",
    "label": "Gates",
    "options": "Security Gate Config"
+  },
+  {
+   "fieldname": "occurrence_book_section",
+   "fieldtype": "Section Break",
+   "label": "Occurrence Book & Shift Handover"
+  },
+  {
+   "default": "1",
+   "fieldname": "feature_occurrence_book",
+   "fieldtype": "Check",
+   "permlevel": 1,
+   "label": "Occurrence Book & Handover",
+   "description": "Guards keep the Occurrence Book in the app and hand the post over to the next guard at shift change; the incoming guard accepts or disputes it."
+  },
+  {
+   "fieldname": "post_equipment",
+   "fieldtype": "Table",
+   "options": "Security Post Equipment",
+   "label": "Equipment Handed Over per Post",
+   "depends_on": "feature_occurrence_book",
+   "description": "Keys, radio, torch, OB book... Each handover lists the items for that farm's post (rows with no post apply to every post at the farm)."
   }
  ],
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-08 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",
