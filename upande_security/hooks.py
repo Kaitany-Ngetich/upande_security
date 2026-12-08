@@ -175,6 +175,10 @@ after_migrate = [
 ]
 
 doc_events = {
+	"Security Guard Shift Assignment": {
+		# The guard's farm (record + login) follows the shift (api/guard_farm.py).
+		"on_update": "upande_security.api.guard_farm.on_shift_update",
+	},
 	"Security Checkin": {
 		# A biometric punch ticks the shift it falls in - see api/shift_checkin.py.
 		"after_insert": "upande_security.api.shift_checkin.mark_shift_from_punch",
@@ -287,6 +291,9 @@ doc_events = {
 scheduler_events = {
     "cron": {
         "*/15 * * * *": [
+            # Move each rostered guard's farm (record + login) to the farm of
+            # the shift they are on or about to start (api/guard_farm.py).
+            "upande_security.api.guard_farm.sync_all_guards",
             # Live check on every Active shift: flag a guard who's gone
             # quiet (no GPS ping in 30 min) and, separately, one whose last
             # ping falls outside their assigned farm's boundary.
