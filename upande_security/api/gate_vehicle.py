@@ -36,7 +36,9 @@ WHAT THE GUARD CAN SCAN (two kinds of reference, either works):
   field, e.g. Tractor Task.tractor); with none, the movement is still
   logged against the Asset itself, marked "No task assigned".
 - A task's own reference (its name, its QR URL, or the source's configured
-  Reference Field, e.g. a plate).
+  Reference Field).
+- The vehicle's number plate, typed or read: the Asset whose Asset Name is
+  that plate (spaces, dashes and case ignored), then its open task.
 When an Asset is known, legs are keyed on it, so a vehicle that left on a
 task scan can come back on an asset-label scan and still close its leg.
 
@@ -349,7 +351,7 @@ def _asset_only_match(asset):
 
 
 def _resolve_vehicle(reference):
-	"""Asset label or task reference -> match dict, or None."""
+	"""Asset label, task reference or number plate -> match dict, or None."""
 	doctype_hint, name = _parse_scan(reference)
 	if not name:
 		return None
@@ -380,7 +382,75 @@ def _resolve_vehicle(reference):
 			continue
 		if match:
 			return match
+
+	# Last, the number plate: a vehicle's Asset Name is its plate, often
+	# followed by a description ("KTCB 997Q John Deere ..."). Of the assets it
+	# names, the one with an open task wins - a plate scan gives the tractor's
+	# task, exactly as scanning its asset label does.
+	if doctype_hint is None:
+		assets = _assets_by_plate(name)
+		for asset in assets:
+			for source in sources:
+				try:
+					match = _open_task_for_asset(source, asset.name)
+				except Exception as e:
+					frappe.log_error("vehicle gate task-for-asset lookup: " + source.source_doctype, str(e))
+					continue
+				if match:
+					return match
+		if assets:
+			return _asset_only_match(assets[0])
 	return None
+
+
+def _plate_key(value):
+	"""A plate as compared at the gate: capitals, no spaces or dashes, so
+	"ktcb490l", "KTCB 490 L" and "KTCB-490L" are the same vehicle."""
+	return "".join(ch for ch in (value or "").upper() if ch.isalnum())
+
+
+def _plate_prefix(asset_name, key):
+	"""True when asset_name starts with the plate `key` (case, spaces and
+	dashes ignored) and the plate ends there - "KTCB 997Q John Deere" is plate
+	KTCB997Q, but "KTCB 490 L" is not plate KTCB49."""
+	i = 0
+	for pos, ch in enumerate(asset_name or ""):
+		if not ch.isalnum():
+			continue
+		if i == len(key):
+			# The plate is used up: what follows must be a new word, and not a
+			# lone letter - that is the plate's own last letter ("KTCB 490 L").
+			if asset_name[pos - 1].isalnum():
+				return False
+			word = ""
+			for c in asset_name[pos:]:
+				if not c.isalnum():
+					break
+				word += c
+			return len(word) > 1
+		if ch.upper() != key[i]:
+			return False
+		i += 1
+	return i == len(key)
+
+
+def _assets_by_plate(text):
+	"""Assets whose Asset Name is - or starts with - this plate. Live assets
+	before retired ones, exact names before longer ones, latest first. []
+	when too short to be a plate."""
+	key = _plate_key(text)
+	if len(key) < 4:
+		return []
+	rows = frappe.db.sql(
+		"""SELECT name, asset_name, status, docstatus, modified FROM `tabAsset`
+		WHERE REPLACE(REPLACE(REPLACE(UPPER(asset_name), ' ', ''), '-', ''), '.', '') LIKE %s
+		ORDER BY modified DESC LIMIT 20""",
+		(key + "%",),
+		as_dict=True,
+	)
+	rows = [r for r in rows if _plate_prefix(r.asset_name, key)]
+	rows.sort(key=lambda r: (r.docstatus == 2 or r.status in _RETIRED_ASSET_STATUSES, _plate_key(r.asset_name) != key))
+	return rows
 
 
 def _leg_filters(match):
