@@ -172,18 +172,82 @@ def _task_match(source, name):
 		vehicle_no = frappe.db.get_value("Asset", asset, "asset_name") or asset
 
 	driver, driver_name = _driver_of(meta, driver_field, values.get(driver_field) if driver_field else None)
+	summary = _task_summary(source.source_doctype, values.name)
+	description = values.get(description_field) if description_field else None
+	if not description and summary:
+		# No Description Field set: say what the task is from its own fields.
+		description = summary["title"]
 	return {
 		"reference_doctype": source.source_doctype,
 		"reference_name": values.name,
 		"asset": asset,
 		"has_task": True,
 		"vehicle_no": vehicle_no or values.name,
-		"task_description": values.get(description_field) if description_field else None,
+		"task_description": description,
 		"source_status": status_value,
 		"is_authorized": authorized,
 		"driver": driver,
 		"driver_name": driver_name,
+		"summary": summary,
 	}
+
+
+# What a task says it is for, read from the fields a task doctype commonly
+# has (Tractor Task has them all); a doctype without them gets less.
+SUMMARY_FIELDS = (
+	("work_description", "To do"),
+	("implement_name", "Implement"),
+	("operator_name", "Operator"),
+	("farm", "Farm"),
+	("block", "Block"),
+	("work_date", "Date"),
+	("planned_hours", "Planned hours"),
+	("planned_qty", "Planned qty"),
+	("fuel_litres", "Fuel issued (L)"),
+)
+
+
+def _task_summary(doctype, name):
+	"""{"title", "lines": [[label, value]], "implement", "implement_name",
+	"work_date", "vehicle"} for one task, or None. Never raises."""
+	try:
+		meta = frappe.get_meta(doctype)
+		wanted = [f for f, _l in SUMMARY_FIELDS] + ["task_subject", "task", "implement", "uom", "tractor_name", "tractor", "status"]
+		fields = [f for f in wanted if meta.has_field(f)]
+		if not fields:
+			return None
+		v = frappe.db.get_value(doctype, name, fields, as_dict=True) or frappe._dict()
+		subject = v.get("task_subject") or v.get("task")
+		title = " - ".join(x for x in (subject, v.get("work_description")) if x) or name
+		lines = []
+		for f, label in SUMMARY_FIELDS:
+			val = v.get(f)
+			if val in (None, "", 0, 0.0):
+				continue
+			if f == "planned_qty" and v.get("uom"):
+				val = f"{val:g} {v.uom}"
+			elif isinstance(val, float):
+				val = f"{val:g}"
+			lines.append([label, str(val)])
+		if meta.has_field("blocks"):
+			table = meta.get_field("blocks")
+			if table.fieldtype == "Table":
+				blocks = frappe.get_all(table.options, filters={"parent": name, "parenttype": doctype},
+					pluck="block", order_by="idx")
+				blocks = [b for b in blocks if b]
+				if blocks:
+					lines.append(["Blocks", ", ".join(blocks)])
+		return {
+			"title": title,
+			"lines": lines,
+			"implement": v.get("implement"),
+			"implement_name": v.get("implement_name") or v.get("implement"),
+			"work_date": str(v.get("work_date")) if v.get("work_date") else None,
+			"vehicle": v.get("tractor_name") or v.get("tractor"),
+		}
+	except Exception:
+		frappe.log_error(title="vehicle gate task summary: " + str(doctype))
+		return None
 
 
 def _driver_of(meta, fieldname, value):
@@ -207,45 +271,82 @@ def _driver_of(meta, fieldname, value):
 TASK_CHOICES = 20
 
 
-def _task_choices(match):
-	"""Open tasks the guard can pick for this trip: in each enabled source,
-	this vehicle's tasks (its Asset link) - or, for a source with no link to
-	Asset, its open tasks - limited to the source's Authorized Status Values
-	when set. The scanned task comes first."""
-	out, seen = [], set()
+def _task_rank(m):
+	"""Sort key for a vehicle's tasks: today's first, In Progress before
+	Planned, then the latest work date."""
+	summary = m.get("summary") or {}
+	day = frappe.utils.getdate(summary["work_date"]) if summary.get("work_date") else None
+	return (day != frappe.utils.getdate(), m.get("source_status") != "In Progress", -(day.toordinal() if day else 0))
 
-	def add(m):
+
+def _task_choices(match, farm=None):
+	"""Tasks the guard can pick for this trip. First this vehicle's own open
+	tasks (its Asset link) - today's first, In Progress before Planned - then
+	the farm's other open tasks for today, each saying which machine it was
+	given to, for a vehicle that is in fact going to do one of those. Limited
+	to each source's Authorized Status Values when set."""
+	out, seen = [], set()
+	today = frappe.utils.getdate()
+
+	def add(m, other=False):
 		key = (m["reference_doctype"], m["reference_name"])
 		if m.get("has_task") and key not in seen:
 			seen.add(key)
-			out.append({k: m.get(k) for k in ("reference_doctype", "reference_name", "task_description",
-				"source_status", "is_authorized", "driver", "driver_name")})
+			row = {k: m.get(k) for k in ("reference_doctype", "reference_name", "task_description",
+				"source_status", "is_authorized", "driver", "driver_name", "summary")}
+			summary = m.get("summary") or {}
+			row["other_vehicle"] = (summary.get("vehicle") or m.get("vehicle_no")) if other else None
+			out.append(row)
 
-	if match.get("has_task"):
-		add(match)
+	own, others = [], []
 	for source in _enabled_vehicle_task_sources():
 		try:
 			meta = frappe.get_meta(source.source_doctype)
 			asset_field = _asset_link_field(source)
-			filters = {}
-			if asset_field:
-				if not match.get("asset"):
-					continue
-				filters[asset_field] = match["asset"]
 			status_field = _valid_field(meta, source.status_field)
+			base = {}
 			if status_field and source.authorized_status_values:
 				allowed = [v.strip() for v in source.authorized_status_values.split(",") if v.strip()]
-				filters[status_field] = ["in", allowed]
+				base[status_field] = ["in", allowed]
 			if meta.is_submittable:
-				filters["docstatus"] = ["<", 2]
-			for name in frappe.get_all(source.source_doctype, filters=filters, pluck="name",
-					order_by="modified desc", limit_page_length=TASK_CHOICES):
-				m = _task_match(source, name)
-				if m:
-					add(m)
+				base["docstatus"] = ["<", 2]
+			if asset_field and match.get("asset"):
+				for name in frappe.get_all(source.source_doctype, filters={**base, asset_field: match["asset"]},
+						pluck="name", order_by="modified desc", limit_page_length=TASK_CHOICES):
+					m = _task_match(source, name)
+					if m:
+						own.append(m)
+			elif not asset_field:
+				for name in frappe.get_all(source.source_doctype, filters=base, pluck="name",
+						order_by="modified desc", limit_page_length=TASK_CHOICES):
+					m = _task_match(source, name)
+					if m:
+						own.append(m)
+			# The farm's other open tasks for today.
+			farm_field = _valid_field(meta, source.farm_field) or ("farm" if meta.has_field("farm") else None)
+			if farm and farm_field and asset_field:
+				filters = {**base, farm_field: farm}
+				if meta.has_field("work_date"):
+					filters["work_date"] = today
+				if match.get("asset"):
+					filters[asset_field] = ["!=", match["asset"]]
+				for name in frappe.get_all(source.source_doctype, filters=filters, pluck="name",
+						order_by="modified desc", limit_page_length=TASK_CHOICES):
+					m = _task_match(source, name)
+					if m:
+						others.append(m)
 		except Exception as e:
 			frappe.log_error("vehicle gate task list: " + source.source_doctype, str(e))
-	return out[:TASK_CHOICES]
+
+	# The scanned task leads only when it is one of today's (it used to lead
+	# always, which put yesterday's finished job first).
+	if match.get("has_task"):
+		own.append(match)
+	for m in sorted(own, key=_task_rank):
+		add(m)
+	for m in others:
+		add(m, other=True)
+	return out[: TASK_CHOICES + 10]
 
 
 def _picked_task(task_doctype, task_name):
@@ -331,8 +432,11 @@ def _open_task_for_asset(source, asset):
 	if status_field and source.authorized_status_values:
 		allowed = [v.strip() for v in source.authorized_status_values.split(",") if v.strip()]
 		filters[status_field] = ["in", allowed]
-	found = frappe.db.get_value(source.source_doctype, filters, "name", order_by="modified desc")
-	return _task_match(source, found) if found else None
+	names = frappe.get_all(source.source_doctype, filters=filters, pluck="name", order_by="modified desc", limit_page_length=20)
+	matches = [m for m in (_task_match(source, n) for n in names) if m]
+	# Today's task, running before planned - not merely the last one edited,
+	# which put a finished or future job on the vehicle going out now.
+	return min(matches, key=_task_rank) if matches else None
 
 
 def _asset_only_match(asset):
@@ -493,6 +597,107 @@ def _open_leg(match):
 	return frappe.db.get_value("Gate Vehicle Verification", filters, "name", order_by="creation desc")
 
 
+# --- goods out and back ---------------------------------------------------------
+# What a vehicle takes out (the implement, inputs, tools) is listed on the
+# Exit; on the return the guard says how much of each came back and adds
+# anything brought in. Something that should come back and is short marks the
+# trip and goes to the Security Heads.
+
+def _parse_json_list(value):
+	import json
+
+	if not value:
+		return []
+	if isinstance(value, str):
+		try:
+			value = json.loads(value)
+		except ValueError:
+			frappe.throw(_("Goods could not be read."))
+	return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def _parse_goods(value):
+	out = []
+	for g in _parse_json_list(value)[:50]:
+		item = (g.get("item") or "").strip()[:140]
+		if not item:
+			continue
+		out.append({
+			"item": item,
+			"qty": max(frappe.utils.flt(g.get("qty")), 0),
+			"uom": (g.get("uom") or "").strip()[:40],
+			"comes_back": 1 if g.get("comes_back") else 0,
+			"remark": (g.get("remark") or "").strip()[:140],
+		})
+	return out
+
+
+def _check_goods_back(doc, goods_back, goods_in):
+	"""Entry closing a leg: record what came back of each Out row and add the
+	In rows. Sets goods_status / goods_note; returns the short rows."""
+	for g in goods_in:
+		doc.append("goods", {**g, "direction": "In"})
+	out_rows = [r for r in doc.goods if r.direction == "Out"]
+	expected = [r for r in out_rows if r.comes_back]
+	if goods_back is None:
+		# An app that predates the goods check: nothing was confirmed.
+		if expected:
+			doc.goods_status = "Not Checked"
+		return []
+	by_idx = {cint_or_none(b.get("idx")): b for b in goods_back if b.get("idx") is not None}
+	by_item = {(b.get("item") or "").strip().lower(): b for b in goods_back}
+	for r in out_rows:
+		b = by_idx.get(r.idx) or by_item.get((r.item or "").strip().lower())
+		if b is None:
+			continue
+		r.returned_qty = max(frappe.utils.flt(b.get("returned_qty")), 0)
+		if b.get("remark"):
+			r.remark = ((r.remark + "; ") if r.remark else "") + str(b.get("remark"))[:140]
+	short = [r for r in expected if frappe.utils.flt(r.returned_qty) < frappe.utils.flt(r.qty or 1)]
+	if expected:
+		doc.goods_status = "Short" if short else "All Back"
+	if short:
+		doc.goods_note = "Did not come back: " + "; ".join(
+			f"{r.item} ({frappe.utils.flt(r.returned_qty):g} of {frappe.utils.flt(r.qty or 1):g}"
+			+ (f" {r.uom}" if r.uom else "") + ")" + (f" - {r.remark}" if r.remark else "")
+			for r in short
+		)
+		doc.remarks = ((doc.remarks + "\n") if doc.remarks else "") + doc.goods_note
+	return short
+
+
+def cint_or_none(v):
+	try:
+		return int(v)
+	except (TypeError, ValueError):
+		return None
+
+
+def _alert_goods_short(doc, short):
+	"""Tell the Security Heads of the farms the vehicle left and came back to.
+	Best-effort: a failed alert never undoes the gate record."""
+	try:
+		from upande_security.api.notifications import _resolve_owner_push_token, _send_expo_push
+		from upande_security.api.occurrence_book import _heads_for
+
+		heads = set()
+		for farm in {doc.from_farm, doc.to_farm} - {None, ""}:
+			heads.update(_heads_for(farm))
+		subject = f"{doc.vehicle_no or doc.asset or 'Vehicle'} came back short at {doc.to_farm or 'the gate'}"
+		messages = []
+		for user in heads:
+			frappe.get_doc({"doctype": "Notification Log", "for_user": user, "type": "Alert",
+				"document_type": "Gate Vehicle Verification", "document_name": doc.name,
+				"subject": subject, "email_content": doc.goods_note}).insert(ignore_permissions=True)
+			token = _resolve_owner_push_token(user)
+			if token:
+				messages.append({"to": token, "sound": "default", "title": subject, "body": (doc.goods_note or "")[:180],
+					"data": {"type": "vehicle_goods_short", "name": doc.name}})
+		_send_expo_push(messages)
+	except Exception:
+		frappe.log_error(title="Vehicle goods short alert failed: " + doc.name)
+
+
 @frappe.whitelist()
 def search_vehicle_task_for_gate(reference):
 	"""Guard scans an Asset's QR label, or a task's QR / plate / reference.
@@ -516,7 +721,7 @@ def search_vehicle_task_for_gate(reference):
 		# when these come back.
 		frappe.response["message"] = match
 		return
-	match["tasks"] = _task_choices(match)
+	match["tasks"] = _task_choices(match, _resolve_checking_farm(frappe.session.user))
 	open_name = _open_leg(match)
 	match["open_leg"] = frappe.db.get_value(
 		"Gate Vehicle Verification", open_name,
@@ -525,12 +730,19 @@ def search_vehicle_task_for_gate(reference):
 		as_dict=True,
 	) if open_name else None
 	match["last_mileage"], match["last_mileage_at"] = _last_mileage(match)
+	# What went out on the trip it is on - the return checks it back in.
+	match["goods_out"] = frappe.get_all(
+		"Gate Vehicle Goods",
+		filters={"parent": open_name, "parenttype": "Gate Vehicle Verification", "direction": "Out"},
+		fields=["idx", "item", "qty", "uom", "comes_back", "remark"],
+		order_by="idx",
+	) if open_name else []
 	frappe.response["message"] = match
 
 
 @frappe.whitelist()
 def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_status, remarks=None, gate=None,
-		task_doctype=None, task_name=None, driver=None, driver_name=None, mileage=None):
+		task_doctype=None, task_name=None, driver=None, driver_name=None, mileage=None, goods=None, goods_back=None):
 	"""Exit: always creates a NEW leg record - from_farm, exit time/
 	verifier/status set, everything on the entry side left blank.
 
@@ -551,7 +763,13 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 	  `tasks` - on an Exit it replaces the one the scan resolved to.
 	- driver (Employee) and/or driver_name (someone not on staff).
 	- mileage: the odometer - Mileage Out on an Exit, Mileage In on an Entry,
-	  which may not be below the leg's Mileage Out."""
+	  which may not be below the leg's Mileage Out.
+	- goods (JSON list of {item, qty, uom, comes_back, remark}): on an Exit
+	  what goes out, on an Entry what comes in that did not go out.
+	- goods_back (JSON list of {idx or item, returned_qty, remark}): on an
+	  Entry, how much of each thing that went out came back. Anything that
+	  should come back and is short marks the trip Goods Short and tells the
+	  Security Heads."""
 	require_feature("feature_vehicle_gate_tracking")
 	reference = (reference or "").strip()
 	movement_type = (movement_type or "").strip()
@@ -566,7 +784,9 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		frappe.response["message"] = {"reference": reference, "error": "No vehicle asset or task found for that reference."}
 		return
 	if not is_feature_enabled("feature_vehicle_trip_details"):
-		task_doctype = task_name = driver = driver_name = mileage = None
+		task_doctype = task_name = driver = driver_name = mileage = goods = goods_back = None
+	goods = _parse_goods(goods)
+	goods_back = _parse_json_list(goods_back) if goods_back is not None else None
 	if task_doctype and task_name and movement_type == "Exit":
 		picked = _picked_task(task_doctype.strip(), task_name.strip())
 		# The vehicle is the one scanned; the task is the guard's pick.
@@ -621,6 +841,8 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		doc.gate_exit_verified_by = frappe.session.user
 		doc.gate_exit_status = gate_verification_status
 		doc.remarks = stamped_note
+		for g in goods:
+			doc.append("goods", {**g, "direction": "Out"})
 		doc.insert(ignore_permissions=True)
 		leg_result = {"name": doc.name, "leg_complete": False}
 	else:
@@ -642,8 +864,11 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 			doc.gate_entry_status = gate_verification_status
 			if stamped_note:
 				doc.remarks = ((doc.remarks + "\n") if doc.remarks else "") + stamped_note
+			short = _check_goods_back(doc, goods_back, goods)
 			doc.save(ignore_permissions=True)
-			leg_result = {"name": doc.name, "leg_complete": True}
+			leg_result = {"name": doc.name, "leg_complete": True, "goods_status": doc.goods_status}
+			if short:
+				_alert_goods_short(doc, short)
 		else:
 			# Arrived with no logged departure anywhere - still record it,
 			# as its own informative leg, rather than silently dropping
@@ -657,6 +882,8 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 			doc.gate_entry_verified_by = frappe.session.user
 			doc.gate_entry_status = gate_verification_status
 			doc.remarks = ("No matching Exit found on file for this arrival. " + stamped_note).strip()
+			for g in goods:
+				doc.append("goods", {**g, "direction": "In"})
 			doc.insert(ignore_permissions=True)
 			leg_result = {"name": doc.name, "leg_complete": False, "unmatched_entry": True}
 
@@ -695,6 +922,8 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		"is_authorized": match.get("is_authorized"),
 		"leg_complete": leg_result["leg_complete"],
 		"unmatched_entry": leg_result.get("unmatched_entry", False),
+		"goods_status": leg_result.get("goods_status") or "",
+		"goods_note": frappe.db.get_value("Gate Vehicle Verification", leg_result["name"], "goods_note") or "",
 		"task_description": doc.task_description,
 		"driver_name": doc.driver_name,
 		"exit_mileage": doc.exit_mileage,

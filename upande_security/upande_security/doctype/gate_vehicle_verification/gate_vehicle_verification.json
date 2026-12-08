@@ -21,6 +21,10 @@
   "exit_mileage",
   "entry_mileage",
   "distance_km",
+  "section_break_goods",
+  "goods_status",
+  "goods",
+  "goods_note",
   "section_break_exit",
   "gate_exit_time",
   "exit_gate",
@@ -219,10 +223,37 @@
    "fieldname": "remarks",
    "fieldtype": "Small Text",
    "label": "Remarks"
+  },
+  {
+   "fieldname": "section_break_goods",
+   "fieldtype": "Section Break",
+   "label": "Goods"
+  },
+  {
+   "fieldname": "goods_status",
+   "fieldtype": "Select",
+   "label": "Goods Check",
+   "options": "\nAll Back\nShort\nNot Checked",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "On the return: whether everything that should come back did."
+  },
+  {
+   "fieldname": "goods",
+   "fieldtype": "Table",
+   "options": "Gate Vehicle Goods",
+   "label": "Goods Out / In"
+  },
+  {
+   "fieldname": "goods_note",
+   "fieldtype": "Small Text",
+   "label": "Goods Note",
+   "read_only": 1
   }
  ],
  "links": [],
- "modified": "2026-12-03 13:00:00.000000",
+ "modified": "2026-12-08 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Gate Vehicle Verification",
