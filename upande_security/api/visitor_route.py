@@ -80,7 +80,9 @@ def _badge_name(reference, farm=None):
 		company, bfarm, number = (q.get(k, [""])[0] for k in ("company", "farm", "badge"))
 		if company and bfarm and number.isdigit():
 			return frappe.db.get_value(
-				BADGE, {"badge_type": "Visitor", "company": company, "farm": bfarm, "badge_number": int(number)}, "name"
+				BADGE,
+				{"badge_type": "Visitor", "company": company, "farm": _printed_farm(company, bfarm), "badge_number": int(number)},
+				"name",
 			)
 		return None
 	if "/gate-badge/" in reference:
@@ -90,6 +92,27 @@ def _badge_name(reference, farm=None):
 	if reference.isdigit() and farm:
 		return frappe.db.get_value(BADGE, {"badge_type": "Visitor", "farm": farm, "badge_number": int(reference)}, "name")
 	return None
+
+
+def _printed_farm(company, farm):
+	"""The farm a printed badge's QR means. Cards already in use carry the
+	farm as it was spelled when they were printed (some from a development
+	site: "Endebes" for Endebess), and a card cannot be changed once printed -
+	so an unknown name is matched to the closest farm of the same company.
+	Only the company, farm and number are read from a QR; its web address is
+	ignored, so a card printed from another site still works here."""
+	farm = (farm or "").strip()
+	if not farm or frappe.db.exists("Farm", farm):
+		return farm
+	import difflib
+
+	filters = {"company": company} if company and frappe.get_meta("Farm").has_field("company") else {}
+	farms = frappe.get_all("Farm", filters=filters, pluck="name")
+	by_lower = {f.lower(): f for f in farms}
+	if farm.lower() in by_lower:
+		return by_lower[farm.lower()]
+	close = difflib.get_close_matches(farm.lower(), list(by_lower), n=1, cutoff=0.8)
+	return by_lower[close[0]] if close else farm
 
 
 def _appointment(name):
