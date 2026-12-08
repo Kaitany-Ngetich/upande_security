@@ -37,6 +37,109 @@ from upande_security.utils.notifications import resolve_notification_users
 AUTHORIZED_PO_STATUSES = ("To Receive", "To Receive and Bill")
 
 
+# Which site a delivery is for. Karen Roses receives at Karen (Nairobi) and at
+# Ravine (Kapkolia and the farms around it) - one company, so company alone
+# does not keep a Karen PO off the Ravine gate. A farm's site is its
+# Farm.farm_location (Torongo, Simotwo, Kaptumbo... -> Kapkolia; Karen ->
+# Karen). A PO's farms come from its Farm, its warehouse and its lines'
+# warehouses (Warehouse.custom_farm, up the warehouse tree), else the farm a
+# cost centre is named after ("Kaptumbo GH2 - KR"). A PO for both sites shows
+# at both; one with no farm at all shows everywhere rather than being lost.
+
+
+def _site_of_farm(farm):
+	if not farm:
+		return None
+	return frappe.db.get_value("Farm", farm, "farm_location", cache=True) or farm
+
+
+def _gate_site():
+	"""The site of the gate the calling guard is at; None = can't tell, no filter."""
+	return _site_of_farm(_farm_for_this_guard())
+
+
+def _warehouse_farm(warehouse, seen=None):
+	# custom_farm comes from upande_kaitet; a site without it has no answer here.
+	if not frappe.get_meta("Warehouse").has_field("custom_farm"):
+		return None
+	seen = seen or set()
+	while warehouse and warehouse not in seen:
+		seen.add(warehouse)
+		row = frappe.db.get_value("Warehouse", warehouse, ["custom_farm", "parent_warehouse"], as_dict=True, cache=True)
+		if not row:
+			return None
+		if row.custom_farm:
+			return row.custom_farm
+		warehouse = row.parent_warehouse
+	return None
+
+
+def _po_sites(po_names):
+	"""{PO name: set of sites it delivers to} - empty set when unknown."""
+	if not po_names:
+		return {}
+	po_names = list(po_names)
+	# Purchase Order.farm is a custom field some sites don't have.
+	head_fields = ["name", "set_warehouse", "cost_center"]
+	if frappe.get_meta("Purchase Order").has_field("farm"):
+		head_fields.append("farm")
+	heads = frappe.get_all(
+		"Purchase Order",
+		filters={"name": ["in", po_names]},
+		fields=head_fields,
+		limit_page_length=0,
+	)
+	lines = frappe.get_all(
+		"Purchase Order Item",
+		filters={"parent": ["in", po_names], "parenttype": "Purchase Order"},
+		fields=["parent", "warehouse", "cost_center"],
+		limit_page_length=0,
+	)
+	farms = {}
+	cost_centres = {}
+	for h in heads:
+		farms[h.name] = {h.farm} if h.get("farm") else set()
+		if h.set_warehouse:
+			farms[h.name].add(_warehouse_farm(h.set_warehouse))
+		cost_centres[h.name] = {h.cost_center} if h.cost_center else set()
+	for ln in lines:
+		if ln.warehouse:
+			farms.setdefault(ln.parent, set()).add(_warehouse_farm(ln.warehouse))
+		if ln.cost_center:
+			cost_centres.setdefault(ln.parent, set()).add(ln.cost_center)
+	farm_names = None
+	out = {}
+	for name in po_names:
+		found = {f for f in farms.get(name, set()) if f}
+		if not found and cost_centres.get(name):
+			if farm_names is None:
+				farm_names = sorted(frappe.get_all("Farm", pluck="name"), key=len, reverse=True)
+			for cc in cost_centres[name]:
+				f = next((f for f in farm_names if cc.lower().startswith(f.lower())), None)
+				if f:
+					found.add(f)
+		out[name] = {_site_of_farm(f) for f in found}
+	return out
+
+
+def _at_this_gate(po_names, site=None):
+	"""The POs (order kept) a guard at this gate may see. site: the gate's
+	site, already worked out by the caller; looked up when omitted."""
+	site = site if site is not None else _gate_site()
+	if not site:
+		return list(po_names)
+	sites = _po_sites(po_names)
+	return [n for n in po_names if not sites.get(n) or site in sites[n]]
+
+
+def _other_site_error(po_name, site=None):
+	"""The refusal for a PO another site receives, else None."""
+	if _at_this_gate([po_name], site):
+		return None
+	where = ", ".join(sorted(_po_sites([po_name]).get(po_name) or []))
+	return po_name + " is for delivery at " + where + ", not this gate."
+
+
 def _build_items_summary(po_name):
 	items = frappe.get_all(
 		"Purchase Order Item",
@@ -74,11 +177,12 @@ def _resolve_purchase_order(reference):
 			"status": ["in", list(AUTHORIZED_PO_STATUSES)],
 			"docstatus": 1,
 		},
-		fields=["name"],
 		order_by="transaction_date desc",
-		limit=1,
+		pluck="name",
+		limit=50,
 	)
-	return po[0].name if po else None
+	po = _at_this_gate(po)
+	return po[0] if po else None
 
 
 def _lookup(reference):
@@ -128,7 +232,10 @@ def search_receiving_for_gate(reference):
 		frappe.log_error("search_receiving_for_gate", str(e))
 		match = None
 
-	if match:
+	wrong_site = match and _other_site_error(match["purchase_order"])
+	if wrong_site:
+		frappe.response["message"] = {"found": False, "error": wrong_site}
+	elif match:
 		match["found"] = True
 		frappe.response["message"] = match
 	else:
@@ -152,20 +259,42 @@ def supplier_matches(query=None):
 	rows = frappe.db.sql(
 		"""
 		SELECT s.name AS supplier, s.supplier_name,
-			(SELECT COUNT(*) FROM `tabPurchase Order` po
-			 WHERE po.supplier = s.name AND po.docstatus = 1 AND po.status IN %(statuses)s) AS open_pos
+			(s.supplier_name LIKE %(starts)s OR s.name LIKE %(starts)s) AS starts
 		FROM `tabSupplier` s
 		WHERE s.disabled = 0 AND (s.supplier_name LIKE %(contains)s OR s.name LIKE %(contains)s)
-		ORDER BY (s.supplier_name LIKE %(starts)s OR s.name LIKE %(starts)s) DESC,
-			open_pos DESC, s.supplier_name ASC
+		ORDER BY starts DESC, s.supplier_name ASC
 		LIMIT 20
 		""",
-		{"statuses": AUTHORIZED_PO_STATUSES, "contains": "%" + esc + "%", "starts": esc + "%"},
+		{"contains": "%" + esc + "%", "starts": esc + "%"},
 		as_dict=True,
 	)
+	# Open POs counted only where this gate receives them.
+	open_pos = frappe.get_all(
+		"Purchase Order",
+		filters={
+			"supplier": ["in", [r.supplier for r in rows] or [""]],
+			"docstatus": 1,
+			"status": ["in", list(AUTHORIZED_PO_STATUSES)],
+		},
+		fields=["name", "supplier"],
+		limit_page_length=0,
+	)
+	here = set(_at_this_gate([p.name for p in open_pos]))
+	counts = {}
+	for p in open_pos:
+		if p.name in here:
+			counts[p.supplier] = counts.get(p.supplier, 0) + 1
 	for r in rows:
-		r["open_pos"] = int(r.open_pos or 0)
-	return rows
+		r["open_pos"] = counts.get(r.supplier, 0)
+		del r["starts"]
+	return sorted(
+		rows,
+		key=lambda r: (
+			not (r.supplier_name or "").lower().startswith(query.lower()) and not r.supplier.lower().startswith(query.lower()),
+			-r.open_pos,
+			(r.supplier_name or "").lower(),
+		),
+	)
 
 
 @frappe.whitelist()
@@ -181,8 +310,10 @@ def supplier_purchase_orders(supplier=None):
 		filters={"supplier": supplier, "docstatus": 1, "status": ["in", list(AUTHORIZED_PO_STATUSES)]},
 		fields=["name", "supplier_name", "status", "transaction_date", "schedule_date", "company"],
 		order_by="transaction_date desc, creation desc",
-		limit=50,
+		limit=200,
 	)
+	here = set(_at_this_gate([p.name for p in pos]))
+	pos = [p for p in pos if p.name in here][:50]
 	for po in pos:
 		po["transaction_date"] = str(po.transaction_date) if po.transaction_date else None
 		po["schedule_date"] = str(po.schedule_date) if po.schedule_date else None
@@ -248,14 +379,14 @@ def search_receiving_by_supplier_badge(reference):
 			"status": ["in", list(AUTHORIZED_PO_STATUSES)],
 			"docstatus": 1,
 		},
-		fields=["name"],
 		order_by="transaction_date desc",
+		pluck="name",
 	)
 
 	matches = []
-	for row in po_names:
+	for name in _at_this_gate(po_names):
 		try:
-			m = _lookup(row.name)
+			m = _lookup(name)
 		except Exception as e:
 			frappe.log_error("search_receiving_by_supplier_badge", str(e))
 			m = None
@@ -303,6 +434,14 @@ def _notify_receiving_team(doc, match):
 		if not recipients:
 			return
 
+		# Every value below is guard-entered or supplier-controlled free
+		# text (vehicle_no/driver_name are plain, unvalidated Data fields)
+		# landing directly in an HTML email - escape_html on all of them,
+		# same convention the wider Frappe/ERPNext codebase already uses
+		# for exactly this (e.g. erpnext/stock/reorder_item.py) - unescaped
+		# string concatenation here would let anyone who can call this
+		# whitelisted method inject arbitrary HTML into every recipient's
+		# inbox (a phishing link, a tracking pixel, or just broken markup).
 		# Every value below is guard-entered or supplier-controlled free
 		# text (vehicle_no/driver_name are plain, unvalidated Data fields)
 		# landing directly in an HTML email - escape_html on all of them,
@@ -395,6 +534,9 @@ def _verify_receiving_one(
 	match = _lookup(reference)
 	if not match:
 		return {"reference": reference, "error": "No active Purchase Order found for that reference."}
+	wrong_site = _other_site_error(match["purchase_order"])
+	if wrong_site:
+		return {"reference": reference, "error": wrong_site}
 
 	doc = frappe.new_doc("Gate Receiving Verification")
 	doc.purchase_order = match["purchase_order"]
