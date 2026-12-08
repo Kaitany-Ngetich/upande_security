@@ -805,17 +805,19 @@ def _guard_exceptions(first, last, farm=None, company=None, window=None):
 
 
 def _shift_attendance(first, last, farm=None, company=None, window=None):
-	"""Every guard with a Security Guard Shift Assignment, internal and
-	outsourced (the exceptions section is the outsourced ones alone). Who
-	was on duty: shifts starting in the security days first to last,
-	checked in (HR biometric where the guard punches one, else the app's
-	shift check-in), late, not in, and who was off without cover. `window`
+	"""Outsourced guards' shifts (Security Guard Shift Assignment, External
+	Guard). Internal guards are employees whose attendance HR manages, so
+	their shifts are left out here, as in the exceptions section. Who was on
+	duty: shifts starting in the security days first to last, checked in
+	(biometric where the guard punches one, else the app's shift check-in),
+	late, not in, and who was off without cover. `window`
 	(start, end) keeps only shifts starting in it - a day or night report;
 	off days are dated, not timed, so they go with the day half."""
 	from upande_security.api.security_dashboard import _fetch_shifts_tab
 
 	data = _fetch_shifts_tab(first, last, farm=farm, company=company)
-	rows = [r for r in data.get("rows") or [] if r.get("status") != "Cancelled"]
+	rows = [r for r in data.get("rows") or []
+		if r.get("status") != "Cancelled" and r.get("guard_type") == "External Guard"]
 	if window:
 		a, b = window
 		rows = [r for r in rows if r.get("start_date") and a <= frappe.utils.get_datetime(r["start_date"]) < b]
@@ -867,7 +869,7 @@ def _shift_attendance(first, last, farm=None, company=None, window=None):
 		],
 		"tables": tables,
 		"watch": [],
-		"empty": "No shifts in this period.",
+		"empty": "No outsourced guard shifts in this period.",
 	}
 
 
