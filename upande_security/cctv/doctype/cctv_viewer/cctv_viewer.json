@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "creation": "2026-12-08 13:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "links": [],
+ "modified": "2026-12-08 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CCTV",
+ "name": "CCTV Viewer",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:user",
+ "naming_rule": "By fieldname",
+ "track_changes": 1,
+ "title_field": "full_name",
+ "show_title_field_in_link": 1,
+ "field_order": [
+  "user",
+  "full_name",
+  "col_a",
+  "enabled",
+  "access_section",
+  "allow_live",
+  "allow_playback",
+  "col_b",
+  "all_sites",
+  "sites_section",
+  "farms",
+  "cameras",
+  "notes"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "User",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "full_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "fetch_from": "user.full_name",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "col_a",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "access_section",
+   "fieldtype": "Section Break",
+   "label": "What they may watch"
+  },
+  {
+   "default": "1",
+   "fieldname": "allow_live",
+   "fieldtype": "Check",
+   "label": "Live View",
+   "in_list_view": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "allow_playback",
+   "fieldtype": "Check",
+   "label": "Recordings",
+   "in_list_view": 1,
+   "description": "Search and play back recorded footage. Without it, only the clip of an alert."
+  },
+  {
+   "fieldname": "col_b",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "all_sites",
+   "fieldtype": "Check",
+   "label": "All Sites"
+  },
+  {
+   "fieldname": "sites_section",
+   "fieldtype": "Section Break",
+   "label": "Where",
+   "depends_on": "eval:!doc.all_sites"
+  },
+  {
+   "fieldname": "farms",
+   "fieldtype": "Table MultiSelect",
+   "options": "CCTV Viewer Farm",
+   "label": "Sites",
+   "description": "Every camera at these sites."
+  },
+  {
+   "fieldname": "cameras",
+   "fieldtype": "Table MultiSelect",
+   "options": "CCTV Viewer Camera",
+   "label": "Only These Cameras",
+   "description": "Set to limit them to particular cameras instead of whole sites."
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Why they have access"
+  }
+ ],
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 0,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "description": "Who may watch CCTV, on the web dashboard and in the mobile app. Roles alone (Security Head, Security Manager, CCTV Operator, Gate Guard) no longer give access; System Managers always have it."
+}

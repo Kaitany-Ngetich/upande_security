@@ -30,10 +30,10 @@ from frappe.utils import add_to_date, get_datetime, now_datetime
 
 from upande_security.cctv.settings import get_settings, is_on, require
 
-# Who may watch what, beyond plain read permission on the camera.
-FULL_VIEW_ROLES = {"System Manager", "Security Head", "Security Manager", "CCTV Operator"}
-GUARD_CAMERA_ROLES = {"Gate", "Entry", "Exit", "Parking"}
-RESTRICTED_SEVERITIES = {"High", "Critical"}
+# Who may watch: System Managers always (to set CCTV up); everyone else only
+# through their own CCTV Viewer record - a role alone (Security Head, CCTV
+# Operator, Gate Guard...) gives no access, so each person is chosen.
+ADMIN_ROLES = {"System Manager"}
 
 
 def _b64(data):
@@ -63,22 +63,46 @@ def camera_key(camera):
 	return frappe.scrub(camera).replace("_", "-")
 
 
-def can_view(camera, scope="live", user=None):
-	"""Read permission on the camera (which carries site/zone User Permissions),
-	plus: restricted-zone cameras for supervisors/operators only, and gate
-	guards only the gate-side cameras and no manual playback search."""
+def viewer(user=None):
+	"""The user's enabled CCTV Viewer record (with its sites and cameras), or None."""
 	user = user or frappe.session.user
-	cam = frappe.get_doc("CCTV Camera", camera)
-	if not cam.enabled or not frappe.has_permission("CCTV Camera", "read", cam, user=user):
+	name = frappe.db.get_value("CCTV Viewer", {"user": user, "enabled": 1})
+	return frappe.get_cached_doc("CCTV Viewer", name) if name else None
+
+
+def access(user=None):
+	"""What this user may watch: {"live", "playback", "all_sites", "farms",
+	"cameras"} - None when nothing at all."""
+	user = user or frappe.session.user
+	if user == "Administrator" or ADMIN_ROLES & set(frappe.get_roles(user)):
+		return {"live": True, "playback": True, "all_sites": True, "farms": [], "cameras": []}
+	v = viewer(user)
+	if not v:
+		return None
+	return {
+		"live": bool(v.allow_live),
+		"playback": bool(v.allow_playback),
+		"all_sites": bool(v.all_sites),
+		"farms": [r.farm for r in v.farms or []],
+		"cameras": [r.camera for r in v.cameras or []],
+	}
+
+
+def can_view(camera, scope="live", user=None):
+	"""May this user watch this camera? scope: "live", "playback" (searching
+	recordings) or "alert" (the clip of an alert - allowed with either
+	kind of access). Decided by the user's CCTV Viewer record alone."""
+	acc = access(user)
+	if not acc:
 		return False
-	roles = set(frappe.get_roles(user))
-	if roles & FULL_VIEW_ROLES:
-		return True
-	if cam.zone and frappe.db.get_value("Security Zone", cam.zone, "severity") in RESTRICTED_SEVERITIES:
+	if not (acc["live"] if scope == "live" else acc["playback"] if scope == "playback" else acc["live"] or acc["playback"]):
 		return False
-	if "Gate Guard" in roles:
-		return cam.role in GUARD_CAMERA_ROLES and scope in ("live", "alert")
-	return False
+	cam = frappe.db.get_value("CCTV Camera", camera, ["name", "enabled", "farm"], as_dict=True)
+	if not cam or not cam.enabled:
+		return False
+	if acc["cameras"]:
+		return cam.name in acc["cameras"]
+	return acc["all_sites"] or cam.farm in acc["farms"]
 
 
 def _gateway(camera):
@@ -174,15 +198,33 @@ def end_live_view(token_id):
 
 
 @frappe.whitelist()
+def my_access():
+	"""For the apps: whether to offer CCTV at all, and what this user may do.
+	{"enabled": False} when CCTV is off here or they have no access."""
+	s = get_settings()
+	acc = access() if is_on("enabled") else None
+	if not acc or not (acc["live"] or acc["playback"]):
+		return {"enabled": False}
+	return {
+		"enabled": True,
+		"live": acc["live"] and bool(s.live_view_enabled),
+		"playback": acc["playback"],
+		"playback_max_hours": 4,
+	}
+
+
+@frappe.whitelist()
 def list_cameras(farm=None, zone=None):
-	"""Cameras this user may watch, for the Live View grid."""
+	"""Cameras this user may watch, for the Live View grid. Not frappe.get_list:
+	a viewer needs no desk role on CCTV Camera - their CCTV Viewer record is
+	what lets them in (can_view)."""
 	require("live_view_enabled")
 	filters = {"enabled": 1}
 	if farm:
 		filters["farm"] = farm
 	if zone:
 		filters["zone"] = zone
-	rows = frappe.get_list("CCTV Camera", filters=filters,
+	rows = frappe.get_all("CCTV Camera", filters=filters,
 		fields=["name", "camera_name", "farm", "zone", "gate", "role", "status", "last_frame_time", "cap_ptz", "cap_anpr"],
 		order_by="farm asc, camera_name asc", limit_page_length=500)
 	return [r for r in rows if can_view(r.name, "live")]
