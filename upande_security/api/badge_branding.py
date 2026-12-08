@@ -61,8 +61,9 @@ def get_badge_branding(company: str | None, farm: str | None = None) -> dict:
 	return branding
 
 
-def _company_badge_details(company: str, farm: str | None) -> frappe._dict:
-	"""The company-wide row, with anything the farm's own row sets on top."""
+def _company_badge_details(company: str, farm: str | None, fields=BADGE_FIELDS) -> frappe._dict:
+	"""The company-wide row, with anything the farm's own row sets on top.
+	fields: which columns to read (api/email_branding.py reads its own)."""
 	rows = [
 		r
 		for r in frappe.get_cached_doc("Security Ops Settings").get("badge_emergency_contacts") or []
@@ -71,7 +72,7 @@ def _company_badge_details(company: str, farm: str | None) -> frappe._dict:
 	company_row = next((r for r in rows if not r.farm), None)
 	farm_row = next((r for r in rows if farm and r.farm == farm), None)
 	return frappe._dict(
-		{f: (farm_row and farm_row.get(f)) or (company_row and company_row.get(f)) or None for f in BADGE_FIELDS}
+		{f: (farm_row and farm_row.get(f)) or (company_row and company_row.get(f)) or None for f in fields}
 	)
 
 

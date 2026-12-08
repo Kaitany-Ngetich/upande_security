@@ -74,34 +74,15 @@ def resolve_recipients(doc):
 
 
 def _build_message(doc, farm):
-	# Every value here is visitor- or guard-entered free text landing in an
-	# HTML email, so escape all of it - same convention as
-	# gate_receiving._notify_receiving_team.
-	esc = frappe.utils.escape_html
-	rows = [
-		("Visitor", doc.get("customer_name")),
-		("Type", doc.get("custom_visitor_type")),
-		("Phone", doc.get("customer_phone_number")),
-		("Host", doc.get("custom_meet_with_name") or doc.get("custom_meet_with")),
-		("Company", doc.get("custom_meet_with_company")),
-		("Farm", farm),
-		("Scheduled", doc.get("scheduled_time")),
-		("Purpose", doc.get("custom_visit_purpose") or doc.get("customer_details")),
-	]
-	body = (
-		"<p>A new appointment has been registered. You are receiving this because "
-		"you are on the appointment notification list"
-		+ (" for <strong>" + esc(farm) + "</strong>." if farm else ".")
-		+ "</p><table cellpadding='6' cellspacing='0' border='0'>"
+	"""The branded visit email (api/email_branding.py), saying why this
+	person gets it. Escaping is the template's job."""
+	from upande_security.api.email_branding import visitor_email
+
+	intro = (
+		"A new appointment has been registered. You are receiving this because you are on the "
+		"appointment notification list" + (" for " + farm + "." if farm else ".")
 	)
-	for label, value in rows:
-		if value:
-			body += (
-				"<tr><td style='color:#6b7280'>" + esc(label) + "</td>"
-				"<td><strong>" + esc(str(value)) + "</strong></td></tr>"
-			)
-	body += "</table><p><a href='" + frappe.utils.get_url_to_form("Appointment", doc.name) + "'>Open the appointment</a></p>"
-	return body
+	return visitor_email(doc, "new_appointment", intro=intro)
 
 
 def _host_whatsapp_config():

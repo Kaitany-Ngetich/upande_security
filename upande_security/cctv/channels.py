@@ -39,11 +39,45 @@ def on_screen(user, subject, body, alert):
 	return "Sent", None
 
 
+def _email_html(subject, body, alert):
+	"""The alert in the branded layout (api/email_branding.py), branded for
+	the camera's company/farm. body is the alert's text (HTML from the rule)."""
+	from upande_security.api.email_branding import render
+
+	a = frappe.db.get_value(
+		"CCTV Alert", alert, ["company", "farm", "alert_type", "severity", "event_time", "camera", "zone", "status"], as_dict=True
+	) or frappe._dict()
+	return render(
+		a.company,
+		a.farm,
+		eyebrow="CCTV Alert",
+		title=a.alert_type or "Camera Alert",
+		banner_label=a.severity and (a.severity + " severity"),
+		banner_title=subject,
+		intro=_plain(body),
+		rows_title="Alert Details",
+		rows=[
+			("Farm", a.farm),
+			("Zone", a.zone),
+			("Camera", a.camera),
+			("When", frappe.utils.format_datetime(a.event_time) if a.event_time else None),
+			{"label": "Status", "value": a.status, "pill": True},
+		],
+		cta_label="Open Alert",
+		cta_url=frappe.utils.get_url_to_form("CCTV Alert", alert) if alert else None,
+		reference=alert,
+		sent_by="CCTV",
+	)
+
+
 def email(user, subject, body, alert):
 	addr = frappe.db.get_value("User", user, "email")
 	if not addr:
 		return "Failed", "no email"
-	frappe.sendmail(recipients=[addr], subject=subject, message=body, reference_doctype="CCTV Alert", reference_name=alert)
+	frappe.sendmail(
+		recipients=[addr], subject=subject, message=_email_html(subject, body, alert),
+		reference_doctype="CCTV Alert", reference_name=alert,
+	)
 	return "Queued", None
 
 

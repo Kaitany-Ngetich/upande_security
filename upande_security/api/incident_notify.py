@@ -98,6 +98,42 @@ def _message(doc):
 	return subject, body
 
 
+def _email_html(doc):
+	"""The branded incident email (api/email_branding.py)."""
+	from upande_security.api.email_branding import render
+
+	where = doc.location or doc.get("farm") or ""
+	nature = doc.nature_of_incident or "Incident"
+	return render(
+		None,
+		doc.get("farm"),
+		eyebrow="Incident Report",
+		title="An Incident Has Been Reported",
+		banner_label=doc.severity and (doc.severity + " severity"),
+		banner_title=nature + (" at " + where if where else ""),
+		banner_chip=doc.get("status"),
+		intro="{0} reported {1}{2}. You were named to be told about it.".format(
+			doc.reporter_name or doc.reported_by or "Security", nature.lower(), " at " + where if where else ""
+		),
+		rows_title="Incident Details",
+		rows=[
+			{"label": "Incident", "value": nature, "strong": True},
+			("Severity", doc.severity),
+			("Where", where),
+			("Farm", doc.get("farm")),
+			("When", frappe.utils.format_datetime(doc.get("incident_datetime")) if doc.get("incident_datetime") else None),
+			("Reported by", doc.reporter_name or doc.reported_by),
+			{"label": "Status", "value": doc.get("status"), "pill": True},
+		],
+		note_label="What happened",
+		note=(doc.description or "")[:1500] or None,
+		cta_label="Open Incident",
+		cta_url=frappe.utils.get_url_to_form("Incident Report", doc.name),
+		reference=doc.name,
+		sent_by="incident",
+	)
+
+
 def _notify_one(doc, employee, user, subject, body):
 	"""Returns the channels that went out. user: the account from _user_for."""
 	emp = frappe.db.get_value(
@@ -146,9 +182,7 @@ def _notify_one(doc, employee, user, subject, body):
 		frappe.sendmail(
 			recipients=[email],
 			subject=subject,
-			message=frappe.utils.escape_html(body).replace("\n", "<br>")
-			+ "<br><br>"
-			+ '<a href="{0}">Open {1}</a>'.format(frappe.utils.get_url_to_form("Incident Report", doc.name), doc.name),
+			message=_email_html(doc),
 			reference_doctype="Incident Report",
 			reference_name=doc.name,
 		)

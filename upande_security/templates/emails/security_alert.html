@@ -1,0 +1,92 @@
+{#- One layout for every security email (api/email_branding.py). Colours,
+    logo, name, tagline, icon and footer come from the company's branding row
+    in Security Ops Settings. Every text value is escaped here; only values
+    the Python side marks safe (Markup) go through as HTML. Inline styles
+    and tables only - mail clients drop <style> blocks and modern CSS. -#}
+{%- set b = brand -%}
+<div style="margin:0;padding:0;background:{{ b.page }};font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:{{ b.page }};padding:24px 0;">
+  <tr><td align="center">
+    <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#FFFFFF;border-radius:14px;overflow:hidden;box-shadow:0 6px 20px {{ b.shadow }};">
+
+      <!-- HEADER -->
+      <tr><td style="background:{{ b.primary }};background:linear-gradient(135deg,{{ b.primary }} 0%,{{ b.accent }} 100%);padding:34px 30px;text-align:center;">
+        {%- if b.logo %}
+        <div style="margin:0 0 16px 0;"><span style="display:inline-block;background:#FFFFFF;border-radius:10px;padding:8px 14px;"><img src="{{ b.logo|e }}" alt="{{ b.name|e }}" height="44" style="height:44px;max-width:200px;display:block;border:0;"></span></div>
+        {%- endif %}
+        <div style="display:inline-block;background:{{ b.soft }};color:{{ b.primary }};font-size:11px;letter-spacing:2px;font-weight:bold;padding:6px 16px;border-radius:20px;text-transform:uppercase;margin-bottom:14px;">{% if b.icon %}{{ b.icon|e }} {% endif %}{{ eyebrow|e }}</div>
+        <h1 style="color:#FFFFFF;margin:0;font-size:26px;font-weight:700;letter-spacing:0.3px;">{{ title|e }}</h1>
+        <p style="color:{{ b.soft }};margin:10px 0 0 0;font-size:14px;">{{ b.name|e }}{% if b.tagline %} — {{ b.tagline|e }}{% endif %}</p>
+      </td></tr>
+
+      {%- if banner_title %}
+      <!-- BANNER -->
+      <tr><td style="background:{{ b.soft }};padding:24px 30px;border-bottom:4px solid {{ b.pastel }};">
+        {%- if banner_label %}
+        <div style="font-size:11px;color:{{ b.muted }};letter-spacing:2px;text-transform:uppercase;font-weight:bold;margin-bottom:8px;">{{ banner_label|e }}</div>
+        {%- endif %}
+        <h2 style="color:{{ b.primary }};margin:0 0 6px 0;font-size:24px;font-weight:700;line-height:1.3;">{{ banner_title|e }}</h2>
+        {%- if banner_chip or banner_sub %}
+        <p style="margin:0;font-size:14px;font-weight:500;">
+          {%- if banner_chip %}<span style="background:{{ b.pastel }};color:#FFFFFF;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;">{{ banner_chip|e }}</span>&nbsp;{% endif %}
+          {%- if banner_sub %}<span style="color:{{ b.muted }};font-weight:600;">{{ banner_sub|e }}</span>{% endif %}
+        </p>
+        {%- endif %}
+      </td></tr>
+      {%- endif %}
+
+      <!-- BODY -->
+      <tr><td style="padding:30px;color:{{ b.primary }};font-size:15px;line-height:1.6;">
+        {%- if intro %}
+        <div style="margin:0 0 20px 0;color:#3D3D3D;">{{ intro|e }}</div>
+        {%- endif %}
+
+        {%- if rows %}
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border:1px solid {{ b.soft }};border-radius:10px;overflow:hidden;margin:0 0 24px 0;">
+          <tr style="background:{{ b.primary }};"><td colspan="2" style="padding:12px 16px;color:{{ b.soft }};font-size:11px;letter-spacing:1.8px;text-transform:uppercase;font-weight:bold;">{% if b.icon %}{{ b.icon|e }} {% endif %}{{ rows_title|e }}</td></tr>
+          {%- for row in rows %}
+          {%- set last = loop.last %}
+          <tr><td style="padding:11px 16px;background:{{ b.softer }};font-weight:600;color:{{ b.accent }};width:42%;{% if not last %}border-bottom:1px solid {{ b.line }};{% endif %}">{{ row.label|e }}</td><td style="padding:11px 16px;color:{{ b.primary }};{% if row.strong %}font-weight:600;{% endif %}{% if not last %}border-bottom:1px solid {{ b.line }};{% endif %}">{% if row.pill %}<span style="background:{{ b.pastel }};color:#FFFFFF;padding:4px 12px;border-radius:14px;font-size:12px;font-weight:700;">{{ row.value|e }}</span>{% else %}{{ row.value|e }}{% endif %}</td></tr>
+          {%- endfor %}
+        </table>
+        {%- endif %}
+
+        {%- if note %}
+        <div style="background:{{ b.softer }};border-left:4px solid {{ b.pastel }};padding:18px 20px;border-radius:0 10px 10px 0;margin:0 0 24px 0;">
+          {%- if note_label %}
+          <div style="font-size:11px;color:{{ b.muted }};letter-spacing:1.5px;text-transform:uppercase;font-weight:bold;margin-bottom:10px;">{% if b.icon %}{{ b.icon|e }} {% endif %}{{ note_label|e }}</div>
+          {%- endif %}
+          <div style="color:{{ b.primary }};font-size:14px;line-height:1.7;">{{ note|e }}</div>
+        </div>
+        {%- endif %}
+
+        {%- if cta_url %}
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:28px 0 8px 0;">
+          {%- if cta_caption %}
+          <tr><td align="center" style="padding-bottom:12px;"><div style="font-size:13px;color:{{ b.muted }};letter-spacing:1px;text-transform:uppercase;font-weight:bold;">{{ cta_caption|e }}</div></td></tr>
+          {%- endif %}
+          <tr><td align="center">
+            <a href="{{ cta_url|e }}" style="display:inline-block;background:{{ b.primary }};background:linear-gradient(135deg,{{ b.primary }} 0%,{{ b.accent }} 100%);color:#FFFFFF;padding:16px 48px;text-decoration:none;border-radius:50px;font-weight:bold;font-size:16px;letter-spacing:0.8px;box-shadow:0 6px 16px {{ b.shadow }};text-transform:uppercase;">{% if b.icon %}{{ b.icon|e }} {% endif %}{{ cta_label|e }}</a>
+          </td></tr>
+        </table>
+        {%- endif %}
+
+        {%- if reference %}
+        <p style="margin:28px 0 0 0;font-size:12px;color:{{ b.muted }};text-align:center;font-style:italic;border-top:1px solid {{ b.soft }};padding-top:18px;">Reference: {{ reference|e }}</p>
+        {%- endif %}
+      </td></tr>
+
+      <!-- FOOTER -->
+      <tr><td style="background:{{ b.primary }};background:linear-gradient(135deg,{{ b.primary }} 0%,{{ b.deep }} 100%);padding:28px;text-align:center;">
+        <div style="color:{{ b.soft }};font-size:20px;font-weight:bold;letter-spacing:3px;margin-bottom:6px;text-transform:uppercase;">{{ b.name|e }}</div>
+        {%- if b.footer %}
+        <p style="color:{{ b.pastel }};margin:0 0 16px 0;font-size:12px;letter-spacing:1.5px;text-transform:uppercase;">{{ b.footer|e }}</p>
+        {%- endif %}
+        <div style="height:1px;background:{{ b.accent }};margin:16px auto;width:60%;"></div>
+        <p style="color:{{ b.pastel }};margin:0;font-size:11px;line-height:1.7;">{% if b.address %}{{ b.address|e }}<br>{% endif %}Automated {{ sent_by|e }} alert from {{ b.name|e }} ERP.<br>Sent {{ sent_at|e }}</p>
+      </td></tr>
+
+    </table>
+  </td></tr>
+</table>
+</div>

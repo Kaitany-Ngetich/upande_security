@@ -2212,10 +2212,9 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 		recipient_users = _gate_email_recipients(appt_name, host, just_created=True)
 
 		subject = "Walk-in Visitor: " + customer_name + " at the gate to see " + host_name
-		body = "<p><strong>" + customer_name + "</strong> (walk-in) has arrived at the gate to see <strong>" + host_name + "</strong></p>"
-		if purpose:
-			body = body + "<p>Purpose: " + purpose + "</p>"
-		body = body + "<p>Please <strong>approve, reschedule, or reject</strong> this visit in ERPNext.</p>"
+		from upande_security.api.email_branding import visitor_email
+
+		body = visitor_email(appt_name, "walk_in")
 
 		notified = 0
 		# The approve-or-reject email only when there is something to approve.
@@ -2473,19 +2472,12 @@ def notify_host(name=None):
 		notified = 0
 		visitor_name = r.customer_name or name
 		host_display = r.host_display_name or r.custom_meet_with or "the host"
-		purpose = r.customer_details or ""
-		scheduled = str(r.scheduled_time) if r.scheduled_time else ""
 
 		subject = "Gate Arrival: " + visitor_name + " is at the gate to see " + host_display
 
-		body = "<p><strong>" + visitor_name + "</strong> has arrived at the gate</p>"
-		if host_display:
-			body = body + "<p>Visiting: " + host_display + "</p>"
-		if purpose:
-			body = body + "<p>Purpose: " + purpose + "</p>"
-		if scheduled:
-			body = body + "<p>Scheduled: " + scheduled + "</p>"
-		body = body + "<p>Please <strong>approve, reschedule, or reject</strong> this visit in ERPNext.</p>"
+		from upande_security.api.email_branding import visitor_email
+
+		body = visitor_email(name, "gate_arrival")
 
 		if recipient_users:
 			try:
@@ -3451,15 +3443,11 @@ def create_contractor_notify(
 
 		if host_name:
 			subject = "Contractor: " + contractor_name + " at the gate to see " + host_name
-			body = "<p><strong>" + contractor_name + "</strong> (contractor) has arrived at the gate to see <strong>" + host_name + "</strong></p>"
 		else:
 			subject = "Contractor: " + contractor_name + " at the gate"
-			body = "<p><strong>" + contractor_name + "</strong> (contractor) has arrived at the gate.</p>"
-		if purpose:
-			body = body + "<p>Purpose: " + purpose + "</p>"
-		if plate:
-			body = body + "<p>Vehicle: " + plate + "</p>"
-		body = body + "<p>Please <strong>approve, reschedule, or reject</strong> this visit in ERPNext.</p>"
+		from upande_security.api.email_branding import visitor_email
+
+		body = visitor_email(appt_name, "contractor")
 
 		notified = 0
 		if recipient_users and approval:

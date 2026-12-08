@@ -90,6 +90,8 @@ jinja = {
 	"methods": [
 		"upande_security.utils.dispatch_qr.get_dispatch_qr_svg",
 		"upande_security.api.badge_branding.get_badge_branding",
+		# The "Visitor at Reception" Notification's whole body.
+		"upande_security.api.email_branding.visitor_email",
 	],
 }
 
@@ -924,9 +926,10 @@ fixtures = [
                     # "Visitor at Reception - Host & Secretary SMS" is no longer
                     # shipped: each site keeps its own (switched on, recipients
                     # and condition), which a migrate used to reset.
-                    # One alert for every company. A site may keep its own
-                    # "Visitor at Reception - Host Alert (<Company>)" in its
-                    # database; the generic one then stays out of its way.
+                    # One alert for every company, branded per company from
+                    # Security Ops Settings (api/email_branding.py). The old
+                    # per-company copies are switched off by
+                    # patches/brand_security_emails.py.
                     "Visitor at Reception - Host Alert",
                     "Staff Vehicle Sticker Approved - Employee Email",
                 ],

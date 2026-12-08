@@ -356,13 +356,14 @@
   {
    "fieldname": "badge_emergency_section",
    "fieldtype": "Section Break",
-   "label": "Badge Details per Company"
+   "label": "Badge & Email Branding per Company"
   },
   {
    "fieldname": "badge_emergency_contacts",
    "fieldtype": "Table",
-   "label": "Badge Details",
-   "options": "Security Badge Emergency Contact"
+   "label": "Branding",
+   "options": "Security Badge Emergency Contact",
+   "description": "Per company (and optionally per farm): what its badges, stickers and security emails show. A farm row overrides its company row."
   },
   {
    "fieldname": "tab_visitors",
@@ -1012,7 +1013,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-04 10:04:52.872853",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

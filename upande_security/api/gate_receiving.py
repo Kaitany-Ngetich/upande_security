@@ -442,36 +442,42 @@ def _notify_receiving_team(doc, match):
 		# string concatenation here would let anyone who can call this
 		# whitelisted method inject arbitrary HTML into every recipient's
 		# inbox (a phishing link, a tracking pixel, or just broken markup).
-		# Every value below is guard-entered or supplier-controlled free
-		# text (vehicle_no/driver_name are plain, unvalidated Data fields)
-		# landing directly in an HTML email - escape_html on all of them,
-		# same convention the wider Frappe/ERPNext codebase already uses
-		# for exactly this (e.g. erpnext/stock/reorder_item.py) - unescaped
-		# string concatenation here would let anyone who can call this
-		# whitelisted method inject arbitrary HTML into every recipient's
-		# inbox (a phishing link, a tracking pixel, or just broken markup).
-		esc = frappe.utils.escape_html
-		supplier_name = esc(match.get("supplier_name") or doc.supplier)
-		po_name = esc(doc.purchase_order)
-		warehouse_esc = esc(warehouse) if warehouse else None
+		# Every value here is guard-entered or supplier-controlled free text;
+		# the branded template (api/email_branding.py) escapes all of it.
+		from upande_security.api.email_branding import render
+
+		supplier_name = match.get("supplier_name") or doc.supplier
+		po_name = doc.purchase_order
+		company = frappe.db.get_value("Purchase Order", po_name, "company")
+		farm = _warehouse_farm(warehouse) if warehouse else None
 
 		subject = "Incoming delivery: " + po_name + " from " + supplier_name
-		body = (
-			"<p><strong>" + supplier_name + "</strong> has cleared the gate "
-			+ "for <strong>" + po_name + "</strong>"
-			+ (" and is headed to <strong>" + warehouse_esc + "</strong>." if warehouse_esc else ".")
-			+ "</p>"
+		body = render(
+			company,
+			farm,
+			eyebrow="Incoming Delivery",
+			title="A Delivery Has Cleared the Gate",
+			banner_label="Headed to " + warehouse if warehouse else "Cleared the gate",
+			banner_title=supplier_name,
+			banner_sub=po_name,
+			intro=supplier_name + " has cleared the gate for " + po_name
+			+ (" and is headed to " + warehouse + "." if warehouse else "."),
+			rows_title="Delivery Details",
+			rows=[
+				{"label": "Supplier", "value": supplier_name, "strong": True},
+				("Purchase Order", po_name),
+				("Headed to", warehouse),
+				("Vehicle", doc.vehicle_no),
+				("Driver", doc.driver_name),
+				("Gate record", doc.name),
+			],
+			note_label="Items",
+			note=doc.items_summary,
+			cta_label="Open Purchase Order",
+			cta_url=frappe.utils.get_url_to_form("Purchase Order", po_name),
+			reference=doc.name,
+			sent_by="gate",
 		)
-		if doc.vehicle_no or doc.driver_name:
-			body = body + "<p>"
-			if doc.vehicle_no:
-				body = body + "Vehicle: " + esc(doc.vehicle_no) + "<br>"
-			if doc.driver_name:
-				body = body + "Driver: " + esc(doc.driver_name)
-			body = body + "</p>"
-		if doc.items_summary:
-			body = body + "<p>Items: " + esc(doc.items_summary) + "</p>"
-		body = body + "<p>Gate record: " + esc(doc.name) + "</p>"
 
 		# Queued (not now=True) deliberately - the guard's verify request
 		# shouldn't wait on a live SMTP round-trip, and queuing degrades

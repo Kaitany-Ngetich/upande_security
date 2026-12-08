@@ -8,7 +8,15 @@
   "farm",
   "badge_colour",
   "column_break_1",
-  "lost_badge_charge"
+  "lost_badge_charge",
+  "email_section",
+  "email_name",
+  "email_colour",
+  "email_accent",
+  "email_col",
+  "email_tagline",
+  "email_icon",
+  "email_footer"
  ],
  "fields": [
   {
@@ -39,11 +47,56 @@
    "fieldname": "lost_badge_charge",
    "fieldtype": "Data",
    "label": "Lost Badge Charge"
+  },
+  {
+   "fieldname": "email_section",
+   "fieldtype": "Section Break",
+   "label": "Emails"
+  },
+  {
+   "fieldname": "email_name",
+   "fieldtype": "Data",
+   "label": "Name on Emails",
+   "description": "e.g. Karen Roses Limited. Blank: the Company's name."
+  },
+  {
+   "fieldname": "email_colour",
+   "fieldtype": "Color",
+   "label": "Email Main Colour",
+   "description": "Header, headings and buttons. Blank: the badge colour."
+  },
+  {
+   "fieldname": "email_accent",
+   "fieldtype": "Color",
+   "label": "Email Accent Colour",
+   "description": "Blank: a lighter shade of the main colour."
+  },
+  {
+   "fieldname": "email_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "email_tagline",
+   "fieldtype": "Data",
+   "label": "Email Tagline",
+   "description": "Under the company name in the header, e.g. Grown with Care."
+  },
+  {
+   "fieldname": "email_icon",
+   "fieldtype": "Data",
+   "label": "Email Icon",
+   "description": "One emoji used on headings and buttons, e.g. 🌸."
+  },
+  {
+   "fieldname": "email_footer",
+   "fieldtype": "Data",
+   "label": "Email Footer Line",
+   "description": "e.g. 🌹 Premium Roses • Kenya"
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-11-04 22:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Badge Emergency Contact",
