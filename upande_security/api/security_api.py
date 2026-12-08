@@ -2171,6 +2171,16 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 				pass
 		doc.status = "Open"
 		doc.custom_reporting_status = "Scheduled"
+		# The visit belongs to the farm whose gate registered it, from the
+		# start: the gate list (visit_scope) falls back to the host's farm
+		# while this is blank, so a visitor keyed in at one gate was missing
+		# at the farm's other gate - waiting for the host, or for a badge -
+		# whenever the host is based at another farm.
+		resolved_company, resolved_farm = _guard_scope()
+		if resolved_company:
+			doc.custom_company = resolved_company
+		if resolved_farm:
+			doc.custom_farmunit = resolved_farm
 		# Everyone the visitor brought (an Other Visit's service team): the
 		# Personnel Sent table, as on contractor visits.
 		for row in _personnel_rows(personnel):
