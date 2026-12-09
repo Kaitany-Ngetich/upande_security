@@ -10,7 +10,8 @@
   "column_break_1",
   "email",
   "whatsapp_no",
-  "enabled"
+  "enabled",
+  "sms_on_arrival"
  ],
  "fields": [
   {
@@ -56,11 +57,19 @@
    "fieldtype": "Check",
    "label": "Enabled",
    "in_list_view": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "sms_on_arrival",
+   "fieldtype": "Check",
+   "label": "SMS on Arrival",
+   "in_list_view": 1,
+   "description": "Text this person whenever a visitor, customer, Other Visit, contractor or supplier delivery enters the farm at the gate (staff movement never). Uses the WhatsApp / Mobile No, else the Employee's number."
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-10-05 00:00:00.000000",
+ "modified": "2026-12-09 12:49:16.247185",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Appointment Notification Recipient",

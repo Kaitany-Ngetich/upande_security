@@ -1682,6 +1682,10 @@ def check_in_visitor(name=None, transport=None, plate=None, colour=None, organiz
 		frappe.db.set_value("Appointment", name, updates)
 		crew_badges = contractor_badge.badge_crew_at_check_in(name)
 		frappe.db.commit()
+		# Text whoever wants to know who comes onto the farm (never raises).
+		from upande_security.api.arrival_sms import visit_arrived
+
+		visit_arrived(name)
 		watchlist.track("Appointment", name, "Visitor Check-in")
 		# CCTV (switched off unless enabled): confirm the gate camera's vehicle visit.
 		from upande_security.cctv.vehicles import link_checkin
@@ -1961,6 +1965,11 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 					send_system_sms([otp_digits], otp_message)
 		except Exception:
 			pass
+
+		# Text whoever wants to know who comes onto the farm (never raises).
+		from upande_security.api.arrival_sms import visit_arrived
+
+		visit_arrived(doc.name)
 
 		# The host's phone, if they have the app (never raises).
 		from upande_security.api.notifications import notify_host_visitor_at_gate
@@ -3241,6 +3250,10 @@ def contractor_gate_checkin(
 		crew_badges = badge_crew_at_check_in(appt_name)
 		frappe.db.commit()
 		watchlist.track("Appointment", appt_name, "Visitor Check-in")
+		# Text whoever wants to know who comes onto the farm (never raises).
+		from upande_security.api.arrival_sms import visit_arrived
+
+		visit_arrived(appt_name)
 
 		result = {
 			'success': True,

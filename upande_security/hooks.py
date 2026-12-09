@@ -284,7 +284,13 @@ doc_events = {
 	"Gate Movement": {"after_insert": "upande_security.api.watchlist.on_doc_event"},
 	"Gate Vehicle Verification": {"after_insert": "upande_security.api.watchlist.on_doc_event", "on_update": "upande_security.api.watchlist.on_doc_event"},
 	"Gate Dispatch Verification": {"after_insert": "upande_security.api.watchlist.on_doc_event"},
-	"Gate Receiving Verification": {"after_insert": "upande_security.api.watchlist.on_doc_event"},
+	"Gate Receiving Verification": {
+		"after_insert": [
+			"upande_security.api.watchlist.on_doc_event",
+			# SMS on arrival to whoever asked for it (api/arrival_sms.py).
+			"upande_security.api.arrival_sms.delivery_arrived",
+		],
+	},
 }
 
 # Scheduled Tasks
