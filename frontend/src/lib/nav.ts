@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Activity, Cctv, ScanLine, Siren, MapPinned, PersonStanding, ArrowLeftRight, Settings2, Backpack, IdCard, ShieldX, Smartphone, Users, CarFront, Eye, QrCode, CalendarDays, CalendarRange, Clock, ClipboardCheck, Footprints, HardHat, History, Map, PackageCheck, ShieldAlert, Trophy, Truck, UserCheck, Warehouse } from "lucide-react";
+import { Activity, BookOpen, Database, LayoutDashboard, Cctv, ScanLine, Siren, MapPinned, PersonStanding, ArrowLeftRight, Settings2, Backpack, IdCard, ShieldX, Smartphone, Users, CarFront, Eye, QrCode, CalendarDays, CalendarRange, Clock, ClipboardCheck, Footprints, HardHat, History, Map, PackageCheck, ShieldAlert, Trophy, Truck, UserCheck, Warehouse } from "lucide-react";
 import type { View } from "@/lib/router";
 
 export interface NavItem {
@@ -19,8 +19,12 @@ export interface NavGroup {
   items: NavItem[];
 }
 
-/** The sidebar, in order. Gate operations first: they are what v2 is for. */
+/** The sidebar, in order: the day's overview, then gate operations - what v2 is for. */
 export const NAV: NavGroup[] = [
+  {
+    label: "Overview",
+    items: [{ view: "overview", label: "Overview", icon: LayoutDashboard }],
+  },
   {
     label: "Gate operations",
     items: [
@@ -45,6 +49,7 @@ export const NAV: NavGroup[] = [
       { view: "ranking", label: "Guard ranking", icon: Trophy },
       { view: "checkpoints", label: "Checkpoints", icon: QrCode },
       { view: "watchlist", label: "Watchlist", icon: Eye, requires: "watchlist" },
+      { view: "occurrence", label: "Occurrence Book", icon: BookOpen },
       // The maps are still v1 pages; linked until they move in.
       { view: "patrols", label: "Patrol map", icon: Map, href: "/patrol-map" },
       { view: "patrols", label: "Patrol playback", icon: History, href: "/patrol-playback" },
@@ -75,7 +80,10 @@ export const NAV: NavGroup[] = [
   },
   {
     label: "Admin",
-    items: [{ view: "settings", label: "Settings", icon: Settings2, requires: "settings" }],
+    items: [
+      { view: "settings", label: "Settings", icon: Settings2, requires: "settings" },
+      { view: "records", label: "Setup records", icon: Database },
+    ],
   },
 ];
 

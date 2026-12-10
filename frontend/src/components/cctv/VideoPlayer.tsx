@@ -61,6 +61,7 @@ export function VideoPlayer({
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<State>({ kind: "connecting" });
   const [attempt, setAttempt] = useState(0);
+  const retries = useRef(0);
   const ticketFn = useRef(getTicket);
   ticketFn.current = getTicket;
   const onTicketRef = useRef(onTicket);
@@ -68,6 +69,8 @@ export function VideoPlayer({
 
   useEffect(() => {
     let pc: RTCPeerConnection | null = null;
+    let hls: { destroy: () => void } | null = null;
+    let renew: ReturnType<typeof setInterval> | null = null;
     let cancelled = false;
     const el = video.current;
     setState({ kind: "connecting" });
@@ -85,10 +88,46 @@ export function VideoPlayer({
           }
         };
       } catch (e) {
+        // WebRTC needs the gateway's media ports reachable; a site behind an
+        // HTTPS-only tunnel serves HLS instead. Safari plays it natively,
+        // other browsers through hls.js (loaded only when needed).
         if (el.canPlayType("application/vnd.apple.mpegurl")) {
           el.src = t.hls_url;
         } else {
-          return setState({ kind: "error", message: e instanceof Error ? e.message : "Could not reach the camera gateway." });
+          const { default: Hls } = await import("hls.js");
+          if (cancelled) return;
+          if (!Hls.isSupported()) {
+            return setState({ kind: "error", message: e instanceof Error ? e.message : "Could not reach the camera gateway." });
+          }
+          // HLS presents the ticket on every request and tickets are short-lived:
+          // keep a fresh one in the background and put it on each request, so
+          // the picture never stops when the first ticket expires.
+          let token = t.token;
+          renew = setInterval(async () => {
+            const n = await ticketFn.current();
+            if (!cancelled && !isError(n)) token = n.token;
+          }, Math.max(30, (t.expires_in || 300) - 60) * 1000);
+          const h = new Hls({
+            lowLatencyMode: true,
+            liveSyncDurationCount: 2,
+            xhrSetup: (xhr, url) => xhr.open("GET", url.replace(/([?&]jwt=)[^&]*/, `$1${token}`), true),
+          });
+          hls = h;
+          h.on(Hls.Events.ERROR, (_evt, data) => {
+            if (!data.fatal) return;
+            // A dropped stream (gateway restart, network blip) reconnects by itself a few times.
+            if (retries.current < 3) {
+              retries.current += 1;
+              setTimeout(() => !cancelled && setAttempt((n) => n + 1), 3000);
+            } else {
+              setState({ kind: "error", message: "Could not reach the camera gateway." });
+            }
+          });
+          h.on(Hls.Events.FRAG_LOADED, () => {
+            retries.current = 0;
+          });
+          h.loadSource(t.hls_url);
+          h.attachMedia(el);
         }
       }
       el.play().catch(() => undefined);
@@ -96,6 +135,8 @@ export function VideoPlayer({
     return () => {
       cancelled = true;
       pc?.close();
+      hls?.destroy();
+      if (renew) clearInterval(renew);
       if (el) {
         el.srcObject = null;
         el.removeAttribute("src");

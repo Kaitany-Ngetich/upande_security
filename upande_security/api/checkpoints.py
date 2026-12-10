@@ -483,3 +483,56 @@ def set_checkpoint_position(code=None, readings=None, mocked=0):
 		frappe.db.rollback()
 		frappe.log_error("set_checkpoint_position", frappe.get_traceback())
 		return {"error": str(e)}
+
+
+@frappe.whitelist(methods=["POST"])
+def create_checkpoint(checkpoint_name=None, farm=None, location_hint=None, readings=None, mocked=0, radius_m=None):
+	"""A Security Head (or System Manager) adds a patrol checkpoint from the
+	app, standing where it goes: the checkpoint is created (its QR is made on
+	insert) and its position set from the GPS readings in one step. When the
+	readings are not good enough the checkpoint is still created and says so -
+	its position is then set later from Set Checkpoint Positions."""
+	try:
+		_require_setup_role()
+		checkpoint_name = (checkpoint_name or "").strip()
+		if len(checkpoint_name) < 2:
+			return {"error": "Give the checkpoint a name, e.g. Block 4 water tank."}
+		if not farm:
+			from upande_security.api.gate_movement import guard_post
+
+			farm = guard_post(frappe.session.user)[0]
+		if not farm or not frappe.db.exists("Farm", farm):
+			return {"error": "Choose the farm the checkpoint is on."}
+		if frappe.db.exists(CHECKPOINT, {"checkpoint_name": checkpoint_name, "farm": farm}):
+			return {"error": f"{farm} already has a checkpoint called {checkpoint_name}."}
+
+		doc = frappe.new_doc(CHECKPOINT)
+		doc.checkpoint_name = checkpoint_name[:140]
+		doc.checkpoint_type = "Patrol"
+		doc.farm = farm
+		doc.company = frappe.db.get_value("Farm", farm, "company")
+		doc.location_hint = (location_hint or "").strip()[:500] or None
+		doc.active = 1
+		if radius_m:
+			doc.radius_m = frappe.utils.cint(radius_m)
+		doc.insert(ignore_permissions=True)
+		frappe.db.commit()
+
+		position = set_checkpoint_position(code=doc.name, readings=readings, mocked=mocked) if readings else None
+		doc.reload()
+		qr = doc.qr_image
+		return {
+			"checkpoint": doc.name,
+			"checkpoint_name": doc.checkpoint_name,
+			"farm": doc.farm,
+			"qr_image": frappe.utils.get_url(qr) if qr and not qr.startswith("http") else qr,
+			"has_position": bool(doc.latitude and doc.longitude),
+			"accuracy_m": doc.position_accuracy_m,
+			"position_error": (position or {}).get("error") if position else "No GPS readings were sent.",
+		}
+	except frappe.PermissionError as e:
+		return {"error": str(e)}
+	except Exception as e:
+		frappe.db.rollback()
+		frappe.log_error("create_checkpoint", frappe.get_traceback())
+		return {"error": str(e)}

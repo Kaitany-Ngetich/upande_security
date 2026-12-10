@@ -2,6 +2,12 @@ import { call, type Envelope } from "@/lib/frappe";
 
 const M = "upande_security.api.dashboard_v2";
 
+export const bookVisit = (args: {
+  host: string; visitor_name: string; phone: string; scheduled_time: string; purpose?: string; id_number?: string;
+  organization?: string; transport?: string; plate?: string; colour?: string;
+  visitor_type?: string; other_visit_type?: string; customer?: string;
+}) => call<{ name: string; customer_name: string; scheduled_time: string }>(`upande_security.api.visit_review.book_visit_for`, args);
+
 export type Bucket = "review" | "expected" | "on_site" | "left" | "rejected";
 
 export const BUCKETS: { key: Bucket; label: string }[] = [
@@ -19,6 +25,8 @@ export interface Visit {
   customer_organization: string | null;
   custom_id_number: string | null;
   custom_visitor_type: string | null;
+  custom_other_visit_type?: string | null;
+  custom_customer?: string | null;
   custom_meet_with: string | null;
   custom_meet_with_name: string | null;
   custom_visit_purpose: string | null;

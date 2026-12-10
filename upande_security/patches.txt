@@ -43,3 +43,4 @@ upande_security.patches.split_shared_qr_files
 upande_security.patches.set_default_staff_categories
 upande_security.patches.add_other_visit_types
 upande_security.patches.brand_security_emails
+upande_security.patches.remove_sticker_requests

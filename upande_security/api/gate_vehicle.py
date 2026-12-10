@@ -237,9 +237,20 @@ def _task_summary(doctype, name):
 				blocks = [b for b in blocks if b]
 				if blocks:
 					lines.append(["Blocks", ", ".join(blocks)])
+		places = []
+		if meta.has_field("blocks") and meta.get_field("blocks").fieldtype == "Table":
+			places = [b for b in frappe.get_all(meta.get_field("blocks").options, filters={"parent": name, "parenttype": doctype},
+				pluck="block", order_by="idx") if b]
+		if not places and v.get("block"):
+			places = [v.block]
+		where = v.get("farm") or (frappe.db.get_value(doctype, name, "location") if meta.has_field("location") else None)
+		if where and where not in places:
+			places.append(where)
 		return {
 			"title": title,
 			"lines": lines,
+			# Where the task says the work is: the gate starts the destination from it.
+			"destination": ", ".join(places) or None,
 			"implement": v.get("implement"),
 			"implement_name": v.get("implement_name") or v.get("implement"),
 			"work_date": str(v.get("work_date")) if v.get("work_date") else None,
@@ -726,7 +737,8 @@ def search_vehicle_task_for_gate(reference):
 	match["open_leg"] = frappe.db.get_value(
 		"Gate Vehicle Verification", open_name,
 		["name", "reference_doctype", "reference_name", "task_description", "driver", "driver_name",
-			"exit_mileage", "gate_exit_time", "from_farm"],
+			"exit_mileage", "gate_exit_time", "from_farm"]
+		+ (["destination"] if frappe.get_meta("Gate Vehicle Verification").has_field("destination") else []),
 		as_dict=True,
 	) if open_name else None
 	match["last_mileage"], match["last_mileage_at"] = _last_mileage(match)
@@ -742,7 +754,8 @@ def search_vehicle_task_for_gate(reference):
 
 @frappe.whitelist()
 def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_status, remarks=None, gate=None,
-		task_doctype=None, task_name=None, driver=None, driver_name=None, mileage=None, goods=None, goods_back=None):
+		task_doctype=None, task_name=None, driver=None, driver_name=None, mileage=None, goods=None, goods_back=None,
+		destination=None):
 	"""Exit: always creates a NEW leg record - from_farm, exit time/
 	verifier/status set, everything on the entry side left blank.
 
@@ -764,6 +777,8 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 	- driver (Employee) and/or driver_name (someone not on staff).
 	- mileage: the odometer - Mileage Out on an Exit, Mileage In on an Entry,
 	  which may not be below the leg's Mileage Out.
+	- destination: on an Exit, where the vehicle is going (the guard's words;
+	  the task's own blocks / farm when none is given).
 	- goods (JSON list of {item, qty, uom, comes_back, remark}): on an Exit
 	  what goes out, on an Entry what comes in that did not go out.
 	- goods_back (JSON list of {idx or item, returned_qty, remark}): on an
@@ -784,7 +799,7 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		frappe.response["message"] = {"reference": reference, "error": "No vehicle asset or task found for that reference."}
 		return
 	if not is_feature_enabled("feature_vehicle_trip_details"):
-		task_doctype = task_name = driver = driver_name = mileage = goods = goods_back = None
+		task_doctype = task_name = driver = driver_name = mileage = goods = goods_back = destination = None
 	goods = _parse_goods(goods)
 	goods_back = _parse_json_list(goods_back) if goods_back is not None else None
 	if task_doctype and task_name and movement_type == "Exit":
@@ -841,6 +856,8 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		doc.gate_exit_verified_by = frappe.session.user
 		doc.gate_exit_status = gate_verification_status
 		doc.remarks = stamped_note
+		doc.destination = (str(destination or "").strip()[:140]
+			or ((match.get("summary") or {}).get("destination") or "")[:140] or None)
 		for g in goods:
 			doc.append("goods", {**g, "direction": "Out"})
 		doc.insert(ignore_permissions=True)
@@ -923,6 +940,7 @@ def verify_vehicle_task_at_gate(reference, movement_type, gate_verification_stat
 		"leg_complete": leg_result["leg_complete"],
 		"unmatched_entry": leg_result.get("unmatched_entry", False),
 		"goods_status": leg_result.get("goods_status") or "",
+		"destination": frappe.db.get_value("Gate Vehicle Verification", leg_result["name"], "destination") or "",
 		"goods_note": frappe.db.get_value("Gate Vehicle Verification", leg_result["name"], "goods_note") or "",
 		"task_description": doc.task_description,
 		"driver_name": doc.driver_name,

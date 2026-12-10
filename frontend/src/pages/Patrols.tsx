@@ -18,6 +18,7 @@ import { routeHash } from "@/lib/router";
 import { useScope, useTerms } from "@/lib/scope";
 import { cn, todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 const TABS: { key: string; label: string }[] = [
@@ -78,6 +79,8 @@ export function Patrols() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useLive(["Patrol Report", "Checkpoint Scan Log"], () => void load());
   // Live patrols move: refresh every minute while the page is in view.
   useEffect(() => {
     const t = window.setInterval(() => document.visibilityState === "visible" && void load(), 60_000);

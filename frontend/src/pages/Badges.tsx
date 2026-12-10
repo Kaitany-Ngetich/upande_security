@@ -4,6 +4,7 @@ import { Card, TD, TH, Verdict } from "@/components/Card";
 import { FilterSelect } from "@/components/FilterSelect";
 import { TableRowsSkeleton } from "@/components/Loading";
 import { PageShell } from "@/components/PageShell";
+import { PrintSelectedButton, SelectAllTH, SelectTD, useSelection } from "@/components/PrintSelection";
 import { Pager } from "@/components/Pager";
 import { PillTabs } from "@/components/PillTabs";
 import { RefreshButton } from "@/components/RefreshButton";
@@ -22,6 +23,7 @@ import { useScope, useTerms } from "@/lib/scope";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 100;
 const printUrl = (name: string) =>
@@ -40,6 +42,7 @@ export function Badges() {
   const [data, setData] = useState<Awaited<ReturnType<typeof badgeBoard>> | null>(null);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
+  const sel = useSelection();
   const [busy, setBusy] = useState("");
 
   useEffect(() => setStart(0), [status, type, q, scope]);
@@ -54,6 +57,7 @@ export function Badges() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Gate Badge"], () => void load());
 
   const mark = async (b: Badge, s: "Available" | "Lost") => {
     if (s === "Available" && b.status === "Issued" && !confirm(`Take badge ${b.badge_number} back from ${b.holder_name || "its holder"}?`)) return;
@@ -86,6 +90,7 @@ export function Badges() {
           <FilterSelect label="Type" value={type} onChange={setType} options={["Visitor", "Supplier", "Contractor"]} allLabel="All badges" />
           <SearchInput value={search} onChange={setSearch} placeholder="Number, holder, visit" aria-label="Search badges" />
           <RefreshButton onClick={() => void load()} loading={loading} label="Refresh badges" />
+          <PrintSelectedButton sel={sel} doctype="Gate Badge" />
           {d?.can_manage && <ToolbarButton onClick={() => setAdding(true)}><Plus className="h-4 w-4" /> Add badges</ToolbarButton>}
         </>
       }
@@ -94,12 +99,13 @@ export function Badges() {
       <Card>
         <ScrollTable tall>
           <table className="w-full text-[13px]">
-            <thead className={STICKY_HEAD}><tr><th className={TH}>Badge</th><th className={TH}>Pool</th><th className={TH}>Status</th><th className={TH}>Held by</th><th className={TH}>Since</th><th className={TH} /></tr></thead>
+            <thead className={STICKY_HEAD}><tr><SelectAllTH sel={sel} names={d?.rows.map((r) => r.name) ?? []} /><th className={TH}>Badge</th><th className={TH}>Pool</th><th className={TH}>Status</th><th className={TH}>Held by</th><th className={TH}>Since</th><th className={TH} /></tr></thead>
             <tbody>
-              {!d ? <TableRowsSkeleton cols={6} rows={6} /> : d.rows.length === 0 ? (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-[var(--sd-muted)]">No badges here.</td></tr>
+              {!d ? <TableRowsSkeleton cols={7} rows={6} /> : d.rows.length === 0 ? (
+                <tr><td colSpan={7} className="px-4 py-10 text-center text-[var(--sd-muted)]">No badges here.</td></tr>
               ) : d.rows.map((b) => (
                 <tr key={b.name} className={cn("border-t border-[var(--sd-line-soft)] align-top", loading && "opacity-60")}>
+                  <SelectTD sel={sel} name={b.name} label={`${b.badge_type} badge ${b.badge_number}`} />
                   <td className={TD}><span className="font-semibold tabular-nums">#{b.badge_number}</span><div className="text-[12px] text-[var(--sd-quiet)]">{b.badge_type}</div></td>
                   <td className={TD}>{b.farm || b.company}{b.farm && <div className="text-[12px] text-[var(--sd-quiet)]">{b.company}</div>}</td>
                   <td className={TD}>

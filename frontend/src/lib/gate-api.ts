@@ -114,6 +114,8 @@ export interface VehicleMatch {
   vehicle_no: string; task_description: string | null; source_status: string | null; is_authorized: boolean; recent_legs: Leg[];
 }
 export interface VehicleLogRow extends Leg {
+  /** Where it said it was going (newer servers). */
+  destination?: string | null;
   vehicle_no: string; asset: string | null; exit_gate: string | null; entry_gate: string | null;
   gate_exit_verified_by_name?: string; gate_entry_verified_by_name?: string; remarks: string | null;
 }

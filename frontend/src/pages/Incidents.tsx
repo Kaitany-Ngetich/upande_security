@@ -21,6 +21,7 @@ import { incidentBoard, incidentOptions, type IncidentBoard, type IncidentOption
 import { useScope } from "@/lib/scope";
 import { cn, todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 
@@ -91,6 +92,8 @@ export function Incidents() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useLive(["Incident Report"], () => void load());
   useEffect(() => {
     const t = window.setInterval(() => document.visibilityState === "visible" && void load(), 120_000);
     return () => window.clearInterval(t);

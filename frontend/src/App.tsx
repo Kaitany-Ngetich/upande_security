@@ -13,6 +13,7 @@ import { ComingNext } from "@/pages/ComingNext";
 
 // Built pages load lazily, so first paint never pulls the whole app and each
 // gate operation added later does not grow it.
+const Overview = lazy(() => import("@/pages/Overview").then((m) => ({ default: m.Overview })));
 const Visitors = lazy(() => import("@/pages/Visitors").then((m) => ({ default: m.Visitors })));
 const Contractors = lazy(() => import("@/pages/Visitors").then((m) => ({ default: m.Contractors })));
 const Dispatch = lazy(() => import("@/pages/Dispatch").then((m) => ({ default: m.Dispatch })));
@@ -34,6 +35,8 @@ const Items = lazy(() => import("@/pages/Items").then((m) => ({ default: m.Items
 const Badges = lazy(() => import("@/pages/Badges").then((m) => ({ default: m.Badges })));
 const Guards = lazy(() => import("@/pages/Guards").then((m) => ({ default: m.Guards })));
 const Devices = lazy(() => import("@/pages/Devices").then((m) => ({ default: m.Devices })));
+const Records = lazy(() => import("@/pages/Records").then((m) => ({ default: m.Records })));
+const OccurrenceBook = lazy(() => import("@/pages/OccurrenceBook").then((m) => ({ default: m.OccurrenceBook })));
 const Settings = lazy(() => import("@/pages/Settings").then((m) => ({ default: m.Settings })));
 const CctvLive = lazy(() => import("@/pages/Cctv").then((m) => ({ default: m.CctvLive })));
 const CctvAlerts = lazy(() => import("@/pages/Cctv").then((m) => ({ default: m.CctvAlerts })));
@@ -44,6 +47,7 @@ const CctvPresence = lazy(() => import("@/pages/CctvMore").then((m) => ({ defaul
 const CctvMap = lazy(() => import("@/pages/CctvMore").then((m) => ({ default: m.CctvMap })));
 
 const PAGES: Partial<Record<View, React.ComponentType>> = {
+  overview: Overview,
   visitors: Visitors,
   contractors: Contractors,
   dispatch: Dispatch,
@@ -66,6 +70,8 @@ const PAGES: Partial<Record<View, React.ComponentType>> = {
   guards: Guards,
   devices: Devices,
   settings: Settings,
+  records: Records,
+  occurrence: OccurrenceBook,
   "cctv-live": CctvLive,
   "cctv-alerts": CctvAlerts,
   "cctv-vehicles": CctvVehicles,

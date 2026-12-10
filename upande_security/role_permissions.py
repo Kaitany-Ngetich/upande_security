@@ -31,7 +31,6 @@ ROLE_PERMISSIONS = {
 	("Security Guard", "Secretary"): ("read", "export"),
 	("Security Watchlist", "Secretary"): ("select", "read", "write", "create", "delete", "export", "print"),
 	("Staff Vehicle Sticker", "Secretary"): ("select", "read", "write", "create", "delete", "export", "print"),
-	("Staff Vehicle Sticker Request", "Secretary"): ("select", "read", "write", "create", "delete", "export", "email"),
 }
 
 

@@ -23,6 +23,8 @@ owns outright.
 import urllib.parse
 
 import frappe
+
+from upande_security.utils.live import live_update
 from frappe import _
 
 from upande_security.api.feature_flags import is_feature_enabled, require_feature
@@ -970,6 +972,7 @@ def confirm_receiving_departure(
 		elif no_receipt_reason:
 			updates["no_receipt_reason"] = no_receipt_reason
 		frappe.db.set_value("Gate Receiving Verification", record, updates)
+		live_update("Gate Receiving Verification", record)
 		# Release any badge issued for this delivery back into the pool, same
 		# mechanic as Contractor Gate Checkout releasing a Supplier Badge on
 		# the contractor side - reusable across many different suppliers, not
@@ -1099,6 +1102,7 @@ def issue_supplier_badge_for_receiving(name, badge_number):
 		return
 
 	frappe.db.set_value("Gate Receiving Verification", name, "supplier_badge", badge.name)
+	live_update("Gate Receiving Verification", name)
 	frappe.db.commit()
 
 	supplier_name = frappe.db.get_value("Supplier", grv.supplier, "supplier_name") or grv.supplier

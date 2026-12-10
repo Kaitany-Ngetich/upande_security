@@ -17,6 +17,8 @@ checks it again for a name passed in directly.
 """
 
 import frappe
+
+from upande_security.utils.live import live_update
 from frappe import _
 from frappe.model.workflow import apply_workflow, get_transitions
 
@@ -208,6 +210,41 @@ def host_book_visit(visitor_name=None, phone=None, scheduled_time=None, purpose=
 	me = _my_employee()
 	if not me:
 		return {"error": _("Your login is not linked to an active Employee, so you cannot host visits.")}
+	return _book_visit(me, visitor_name, phone, scheduled_time, purpose, id_number, organization, transport, plate, colour)
+
+
+@frappe.whitelist(methods=["POST"])
+def book_visit_for(host, visitor_name=None, phone=None, scheduled_time=None, purpose=None, id_number=None,
+		organization=None, transport=None, plate=None, colour=None, visitor_type=None, other_visit_type=None,
+		customer=None):
+	"""The dashboard's Book a visit: someone who may create visits (a Security
+	Head, a secretary) books one for any active host. Approved already, as if
+	the host had booked it, and told to the host like their own booking."""
+	if not frappe.has_permission(DOCTYPE, "create"):
+		frappe.throw(_("You do not have permission to book visits."), frappe.PermissionError)
+	emp = frappe.db.get_value("Employee", {"name": host, "status": "Active"},
+		["name", "employee_name", "company", "custom_farm"], as_dict=True)
+	if not emp:
+		return {"error": _("Choose an active employee as the host.")}
+	kind = {}
+	visitor_type = (visitor_type or "Visitor").strip()
+	if visitor_type == "Customer":
+		cust = frappe.db.get_value("Customer", customer, ["name", "customer_name", "email_id"], as_dict=True) if customer else None
+		if not cust:
+			return {"error": _("Choose the customer the visitor comes from.")}
+		kind = {"custom_visitor_type": "Customer", "custom_customer": cust.name,
+			"customer_organization": organization or cust.customer_name, "customer_email": cust.email_id or None}
+	elif visitor_type in ("Other Visit", "Visitor"):
+		from upande_security.utils.visitor_types import walk_in_type
+
+		vt, ov = walk_in_type(visitor_type, other_visit_type)
+		kind = {"custom_visitor_type": vt, "custom_other_visit_type": ov}
+	else:
+		return {"error": _("Book contractors from their contract; here a Visitor, Customer or Other Visit.")}
+	return _book_visit(emp, visitor_name, phone, scheduled_time, purpose, id_number, organization, transport, plate, colour, kind)
+
+
+def _book_visit(me, visitor_name, phone, scheduled_time, purpose, id_number, organization, transport, plate, colour, kind=None):
 	visitor_name = (visitor_name or "").strip()
 	phone = (phone or "").strip()
 	if not visitor_name:
@@ -231,6 +268,9 @@ def host_book_visit(visitor_name=None, phone=None, scheduled_time=None, purpose=
 		doc.scheduled_time = when
 		doc.customer_details = (purpose or "").strip() or None
 		doc.custom_visitor_type = "Visitor"
+		for k, v in (kind or {}).items():
+			if v is not None and doc.meta.has_field(k):
+				doc.set(k, v)
 		doc.custom_mode_of_transport = transport or "On Foot"
 		if plate:
 			doc.custom_vehicles_number_plate = plate.strip()
@@ -245,6 +285,7 @@ def host_book_visit(visitor_name=None, phone=None, scheduled_time=None, purpose=
 			doc.name,
 			{"workflow_state": "Approved by Host", "custom_reporting_status": "Scheduled"},
 		)
+		live_update(DOCTYPE, doc.name)
 		frappe.db.commit()
 	except Exception as e:
 		frappe.db.rollback()

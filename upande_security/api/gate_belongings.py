@@ -28,6 +28,8 @@ The app calls these alongside them, so older app builds keep working.
 """
 
 import frappe
+
+from upande_security.utils.live import live_update
 from frappe import _
 
 from upande_security.api.feature_flags import is_feature_enabled, require_feature
@@ -389,6 +391,7 @@ def save_visit_people_and_items(appointment, passengers=None, items=None):
 			)
 		_replace_child_rows(appt.name, PASSENGER_DOCTYPE, PASSENGER_FIELD, clean_passengers)
 		frappe.db.set_value("Appointment", appt.name, "custom_number_of_passengers", len(clean_passengers))
+		live_update("Appointment", appt.name)
 		passenger_names = [p["full_name"] for p in clean_passengers]
 	else:
 		passenger_names = [p.full_name for p in _passenger_rows(appt.name)]

@@ -10,6 +10,7 @@ import { isError } from "@/lib/frappe";
 import { monthSchedule, schedulingOptions, toggleDay, type DayCell, type MonthSchedule, type ScheduleGuard } from "@/lib/scheduling-api";
 import { useScope, useTerms } from "@/lib/scope";
 import { cn } from "@/lib/utils";
+import { useLive } from "@/lib/realtime";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const SHORT: Record<string, string> = { Day: "D", Night: "N", First: "1", Second: "2", Third: "3" };
@@ -51,6 +52,7 @@ export function Schedule() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Security Guard Shift Assignment", "Security Guard Off Days"], () => void load());
 
   const step = (d: number) => setYm(({ y, m }) => (m + d < 1 ? { y: y - 1, m: 12 } : m + d > 12 ? { y: y + 1, m: 1 } : { y, m: m + d }));
   const iso = (day: number) => `${ym.y}-${String(ym.m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;

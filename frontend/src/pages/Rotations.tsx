@@ -25,6 +25,7 @@ import {
 } from "@/lib/scheduling-api";
 import { useScope, useTerms } from "@/lib/scope";
 import { cn, todayISO } from "@/lib/utils";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 
@@ -65,6 +66,7 @@ export function Rotations() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Security Guard Rotation Plan"], () => void load());
 
   const plan = !!page?.can_plan;
 

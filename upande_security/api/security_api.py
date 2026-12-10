@@ -84,6 +84,8 @@ import urllib.parse
 
 import frappe
 
+from upande_security.utils.live import live_update
+
 from upande_security.api.guard_lookup import guard_filters
 
 from upande_security.api import watchlist
@@ -1680,6 +1682,7 @@ def check_in_visitor(name=None, transport=None, plate=None, colour=None, organiz
 			updates["custom_farmunit"] = resolved_farm
 
 		frappe.db.set_value("Appointment", name, updates)
+		live_update("Appointment", name)
 		crew_badges = contractor_badge.badge_crew_at_check_in(name)
 		frappe.db.commit()
 		# Text whoever wants to know who comes onto the farm (never raises).
@@ -1943,6 +1946,9 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 		# Personnel Sent table, as on contractor visits.
 		for row in _personnel_rows(personnel):
 			doc.append("custom_contractor_personnel", row)
+		# Registered at the gate: the visitor is here now (the host's
+		# "Visitor at Reception" email says arrived, not booked).
+		doc.flags.at_gate = True
 		doc.insert(ignore_permissions=True)
 		frappe.db.commit()
 		_walk_in_unlock(lock)
@@ -2194,6 +2200,9 @@ def create_walk_in_notify(customer_name=None, id_number=None, phone=None, email=
 		# Personnel Sent table, as on contractor visits.
 		for row in _personnel_rows(personnel):
 			doc.append("custom_contractor_personnel", row)
+		# Registered at the gate: the visitor is here now (the host's
+		# "Visitor at Reception" email says arrived, not booked).
+		doc.flags.at_gate = True
 		doc.insert(ignore_permissions=True)
 		appt_name = doc.name
 
@@ -2328,6 +2337,7 @@ def book_customer_appointment(customer=None, person_name=None, id_number=None, h
 		approval = needs_host_approval("Customer")
 		if approval:
 			frappe.db.set_value("Appointment", doc.name, "workflow_state", "Pending Host Review")
+			live_update("Appointment", doc.name)
 		frappe.db.commit()
 		return {
 			"name": doc.name,
@@ -2636,6 +2646,7 @@ def confirm_host_received_by_appointment(name=None):
 			else:
 				now = frappe.utils.now_datetime()
 				frappe.db.set_value("Appointment", name, "custom_host_received_time", now)
+				live_update("Appointment", name)
 				frappe.db.commit()
 				return {
 					"already_confirmed": False,
@@ -3168,6 +3179,9 @@ def contractor_gate_checkin(
 			doc.flags.ignore_email_alert = True
 			doc.flags.ignore_send_email = True
 			doc.flags.do_not_send_email = True
+			# Registered at the gate: the visitor is here now (the host's
+			# "Visitor at Reception" email says arrived, not booked).
+			doc.flags.at_gate = True
 			doc.insert(ignore_permissions=True)
 			appt_name = doc.name
 
@@ -3397,6 +3411,9 @@ def create_contractor_notify(
 		doc.flags.ignore_validate = True
 		doc.flags.ignore_links = True
 		doc.flags.ignore_mandatory = True
+		# Registered at the gate: the visitor is here now (the host's
+		# "Visitor at Reception" email says arrived, not booked).
+		doc.flags.at_gate = True
 		doc.insert(ignore_permissions=True)
 		appt_name = doc.name
 
@@ -3420,6 +3437,7 @@ def create_contractor_notify(
 			except Exception:
 				pass
 		frappe.db.set_value("Appointment", appt_name, updates, update_modified=False)
+		live_update("Appointment", appt_name)
 
 		# The Server Script wrapped `apply_workflow(doc2, "Notify Host")` in
 		# try/except with this set_value as the fallback. The import it
@@ -3719,6 +3737,7 @@ def issue_visitor_badge(name=None, badge_number=None, reference=None):
 			}
 
 		frappe.db.set_value("Appointment", name, "custom_visitor_badge", badge.name)
+		live_update("Appointment", name)
 		frappe.db.commit()
 		return {
 			"badge_number": badge_number,
@@ -4189,6 +4208,7 @@ def issue_supplier_badge(name=None, badge_number=None):
 								}
 							else:
 								frappe.db.set_value("Appointment", name, "custom_supplier_badge", badge.name)
+								live_update("Appointment", name)
 								frappe.db.commit()
 								return {
 									"badge_number": badge_number,
@@ -4797,6 +4817,7 @@ def staff_gate_checkout(attendance_name=None, exit_gate=None, sticker=None):
 			updates["custom_exit_gate"] = exit_gate
 
 		frappe.db.set_value("Attendance", attendance_name, updates, update_modified=True)
+		live_update("Attendance", attendance_name)
 		frappe.db.commit()
 		watchlist.track("Attendance", attendance_name, "Staff Check-out")
 
@@ -6533,6 +6554,7 @@ def update_workplace_injury(name=None):
 			updates["status"] = "Resolved"
 
 		frappe.db.set_value("Incident Report", name, updates)
+		live_update("Incident Report", name)
 		frappe.db.commit()
 		return {"name": name, "updated": list(updates.keys())}
 	except Exception as e:
@@ -7369,207 +7391,6 @@ def report_asset_missing(asset_code=None, latitude=None, longitude=None, accurac
 
 
 @frappe.whitelist()
-def list_sticker_requests(status=None, limit=None):
-	"""The sticker review queue that feeds approve/reject_staff_sticker_request.
-
-	`status` defaults to "Pending" - the working set a review screen needs
-	most. Pass an explicit empty string to get every status. Access is
-	System Manager or Security Head only, the same gate as approving.
-	"""
-	try:
-		if frappe.db.get_single_value("Security Ops Settings", "feature_vehicle_stickers") == 0:
-			raise Exception("This feature is not enabled on this instance.")
-
-		allowed_roles = ("System Manager", "Security Head")
-		role_rows = frappe.db.sql(
-			"SELECT role FROM `tabHas Role` WHERE parent = %s", (frappe.session.user,)
-		)
-		caller_roles = [row[0] for row in role_rows if row and row[0]]
-		if not any(r in caller_roles for r in allowed_roles):
-			return {"error": "Only System Manager or Security Head can list sticker requests."}
-
-		# Note the asymmetry with list_supplier_badges: an omitted status
-		# means "Pending" here, but "any" there. Both match their originals.
-		status = str(status).strip() if status is not None else "Pending"
-
-		row_limit = 200
-		if limit:
-			try:
-				row_limit = int(limit)
-			except (TypeError, ValueError):
-				row_limit = 200
-		row_limit = max(1, min(row_limit, 1000))
-
-		where_parts = ["1=1"]
-		params = {"row_limit": row_limit}
-		if status:
-			where_parts.append("status = %(status)s")
-			params["status"] = status
-
-		rows = frappe.db.sql(
-			"SELECT name, employee, employee_name, vehicle_type, plate_number, color, "
-			"collection_farm, collection_point, status, review_notes, linked_sticker, creation "
-			"FROM `tabStaff Vehicle Sticker Request` "
-			"WHERE " + " AND ".join(where_parts) + " "
-			"ORDER BY creation DESC "
-			"LIMIT %(row_limit)s",
-			params,
-			as_dict=True,
-		)
-		return [
-			{
-				"name": r.name,
-				"employee": r.employee or "",
-				"employee_name": r.employee_name or "",
-				"vehicle_type": r.vehicle_type or "",
-				"plate_number": r.plate_number or "",
-				"color": r.color or "",
-				"collection_farm": r.collection_farm or "",
-				"collection_point": r.collection_point or "",
-				"status": r.status or "",
-				"review_notes": r.review_notes or "",
-				"linked_sticker": r.linked_sticker or "",
-				"creation": str(r.creation) if r.creation else "",
-			}
-			for r in rows
-		]
-	except Exception as e:
-		frappe.log_error("list_sticker_requests", str(e))
-		return {"error": str(e)}
-
-
-@frappe.whitelist()
-def reject_staff_sticker_request(request_name=None, review_notes=None):
-	"""Reject a pending staff vehicle sticker request.
-
-	Role check is done here rather than via DocPerm because the caller is a
-	gate account whose doctype permissions are broader than who should be
-	allowed to approve or reject; see approve_staff_sticker_request for the
-	matching rule.
-	"""
-	try:
-		if frappe.db.get_single_value("Security Ops Settings", "feature_vehicle_stickers") == 0:
-			raise Exception("This feature is not enabled on this instance.")
-
-		allowed_roles = ("System Manager", "Security Head")
-		role_rows = frappe.db.sql(
-			"SELECT role FROM `tabHas Role` WHERE parent = %s", (frappe.session.user,)
-		)
-		caller_roles = [row[0] for row in role_rows if row and row[0]]
-		if not any(r in caller_roles for r in allowed_roles):
-			return {"error": "Only System Manager or Security Head can reject a sticker request."}
-
-		request_name = str(request_name or "").strip()
-		review_notes = str(review_notes or "").strip()
-
-		if not request_name:
-			return {"error": "request_name is required."}
-
-		req = frappe.db.get_value(
-			"Staff Vehicle Sticker Request", request_name, ["name", "status"], as_dict=True
-		)
-		if not req:
-			return {"error": "Request " + request_name + " not found."}
-		if req.status != "Pending":
-			return {"error": "This request is already " + str(req.status) + "."}
-
-		update = {"status": "Rejected"}
-		if review_notes:
-			update["review_notes"] = review_notes
-		frappe.db.set_value("Staff Vehicle Sticker Request", request_name, update)
-		frappe.db.commit()
-		return {"success": True, "request": request_name}
-	except Exception as e:
-		frappe.db.rollback()
-		frappe.log_error("reject_staff_sticker_request", str(e))
-		return {"error": str(e)}
-
-
-@frappe.whitelist()
-def approve_staff_sticker_request(request_name=None):
-	"""Approve a pending Staff Vehicle Sticker Request: mint the next sticker
-	number for the employee's company and create an Active Staff Vehicle Sticker.
-
-	Only System Manager / Security Head (roles read straight from tabHas Role).
-
-	Known weak spots, kept as-is: (1) next sticker_number is MAX()+1 read then
-	written with no lock, so two concurrent approvals for one company can mint the
-	same number; (2) the sticker is committed before the request is flipped to
-	Approved, so a failure in between leaves an Active sticker and a still-Pending
-	request (a retry would create a second sticker). The two commits are load-bearing
-	in that order. Employee.status is fetched but not checked.
-	"""
-	try:
-		if frappe.db.get_single_value("Security Ops Settings", "feature_vehicle_stickers") == 0:
-			raise Exception("This feature is not enabled on this instance.")
-		allowed_roles = ("System Manager", "Security Head")
-		role_rows = frappe.db.sql(
-			"SELECT role FROM `tabHas Role` WHERE parent = %s", (frappe.session.user,)
-		)
-		caller_roles = []
-		for row in role_rows:
-			if row and row[0]:
-				caller_roles.append(row[0])
-		if not any(r in caller_roles for r in allowed_roles):
-			return {"error": "Only System Manager or Security Head can approve a sticker request."}
-
-		request_name = str(request_name or "").strip()
-
-		if not request_name:
-			return {"error": "request_name is required."}
-
-		req = frappe.db.get_value(
-			"Staff Vehicle Sticker Request",
-			request_name,
-			["name", "employee", "vehicle_type", "plate_number", "color", "status"],
-			as_dict=True,
-		)
-		if not req:
-			return {"error": "Request " + request_name + " not found."}
-		if req.status != "Pending":
-			return {"error": "This request is already " + str(req.status) + "."}
-
-		emp = frappe.db.get_value("Employee", req.employee, ["name", "company", "status"], as_dict=True)
-		if not emp or not emp.company:
-			return {"error": "Could not resolve the employee's company."}
-
-		existing_max = frappe.db.sql(
-			"SELECT MAX(sticker_number) FROM `tabStaff Vehicle Sticker` WHERE company=%s",
-			(emp.company,),
-		)
-		next_number = 1
-		if existing_max and existing_max[0] and existing_max[0][0]:
-			next_number = int(existing_max[0][0]) + 1
-
-		sticker = frappe.new_doc("Staff Vehicle Sticker")
-		sticker.flags.ignore_permissions = True
-		sticker.company = emp.company
-		sticker.sticker_number = next_number
-		sticker.employee = emp.name
-		sticker.vehicle_type = req.vehicle_type
-		sticker.plate_number = req.plate_number
-		sticker.color = req.color
-		sticker.status = "Active"
-		sticker.insert(ignore_permissions=True)
-		frappe.db.commit()
-
-		frappe.db.set_value(
-			"Staff Vehicle Sticker Request",
-			request_name,
-			{"status": "Approved", "linked_sticker": sticker.name},
-		)
-		frappe.db.commit()
-
-		return {
-			"success": True,
-			"sticker": sticker.name,
-			"request": request_name,
-		}
-	except Exception as e:
-		frappe.db.rollback()
-		frappe.log_error("approve_staff_sticker_request", str(e))
-		return {"error": str(e)}
-@frappe.whitelist()
 def search_staff_vehicle_sticker(reference=None):
 	"""Look up the staff member behind a Staff Vehicle Sticker (gate scan).
 
@@ -7661,89 +7482,6 @@ def search_staff_vehicle_sticker(reference=None):
 	except Exception as e:
 		frappe.log_error("search_staff_vehicle_sticker", str(e))
 		return {"found": False, "error": str(e)}
-
-
-@frappe.whitelist(allow_guest=True)
-def submit_staff_sticker_request(
-	employee=None,
-	vehicle_type=None,
-	plate_number=None,
-	color=None,
-	collection_farm=None,
-	collection_point=None,
-):
-	"""Staff submit a vehicle/motorcycle sticker request by Employee ID.
-
-	allow_guest=True is load-bearing: staff submit this without a login
-	(the original is a guest endpoint); a 403 logs the mobile user out.
-	Gated by feature_vehicle_stickers. Only Active employees may request
-	(a blank status is tolerated). Colour is required for "Vehicle" only,
-	not "Motorcycle". A Pending request for the same employee+plate is
-	rejected, returning the existing request name under "existing".
-
-	The doc is inserted with ignore_permissions because the caller is a Guest.
-	"""
-	try:
-		if frappe.db.get_single_value("Security Ops Settings", "feature_vehicle_stickers") == 0:
-			raise Exception("This feature is not enabled on this instance.")
-
-		employee = str(employee or "").strip()
-		vehicle_type = str(vehicle_type or "").strip()
-		plate_number = str(plate_number or "").strip()
-		color = str(color or "").strip()
-		collection_farm = str(collection_farm or "").strip()
-		collection_point = str(collection_point or "").strip()
-
-		if not employee:
-			return {"error": "Employee ID is required."}
-		elif vehicle_type not in ("Vehicle", "Motorcycle"):
-			return {"error": "vehicle_type must be Vehicle or Motorcycle."}
-		elif not plate_number:
-			return {"error": "Plate number is required."}
-		elif vehicle_type == "Vehicle" and not color:
-			return {"error": "Color is required for a vehicle."}
-		elif not collection_farm:
-			return {"error": "Collection farm is required."}
-		elif not collection_point:
-			return {"error": "Collection point is required."}
-		else:
-			emp = frappe.db.get_value("Employee", employee, ["name", "employee_name", "status"], as_dict=True)
-			if not emp:
-				return {"error": "Employee " + employee + " not found."}
-			elif emp.status and emp.status != "Active":
-				return {"error": "Employee status is " + str(emp.status) + " - only active staff can request a sticker."}
-			else:
-				existing = frappe.db.get_value(
-					"Staff Vehicle Sticker Request",
-					{"employee": emp.name, "plate_number": plate_number, "status": "Pending"},
-					"name",
-				)
-				if existing:
-					return {
-						"error": "A request for this plate is already pending review.",
-						"existing": existing,
-					}
-				else:
-					req = frappe.new_doc("Staff Vehicle Sticker Request")
-					req.flags.ignore_permissions = True
-					req.employee = emp.name
-					req.vehicle_type = vehicle_type
-					req.plate_number = plate_number
-					req.color = color
-					req.collection_farm = collection_farm
-					req.collection_point = collection_point
-					req.status = "Pending"
-					req.insert(ignore_permissions=True)
-					frappe.db.commit()
-					return {
-						"success": True,
-						"name": req.name,
-						"employee_name": emp.employee_name or "",
-					}
-	except Exception as e:
-		frappe.db.rollback()
-		frappe.log_error("submit_staff_sticker_request", str(e))
-		return {"error": str(e)}
 
 
 # =============================================================================

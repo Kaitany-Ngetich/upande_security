@@ -8,6 +8,7 @@ import { FilterSelect } from "@/components/FilterSelect";
 import { KpiCard, KpiGrid } from "@/components/KpiCard";
 import { TableRowsSkeleton } from "@/components/Loading";
 import { PageShell } from "@/components/PageShell";
+import { PrintSelectedButton, SelectAllTH, SelectTD, useSelection } from "@/components/PrintSelection";
 import { Pager } from "@/components/Pager";
 import { RefreshButton } from "@/components/RefreshButton";
 import { ScopePicker } from "@/components/ScopePicker";
@@ -25,6 +26,7 @@ import { checkpointBoard, saveCheckpoint, type Checkpoint, type CheckpointBoard 
 import { useScope, useTerms } from "@/lib/scope";
 import { cn, todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 function daysAgo(n: number) {
@@ -49,6 +51,7 @@ export function Checkpoints() {
   const [data, setData] = useState<CheckpointBoard | null>(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<Checkpoint | "new" | null>(null);
+  const sel = useSelection();
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebounced(search.trim()), 300);
@@ -67,6 +70,7 @@ export function Checkpoints() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Security Checkpoint", "Checkpoint Scan Log"], () => void load());
 
   if (boot.features.feature_checkpoint_scanning === false) return <FeatureOff title="Checkpoints" what="Checkpoint scanning" />;
   const k = data?.kpis;
@@ -81,6 +85,7 @@ export function Checkpoints() {
           <ScopePicker />
           <DateRangePicker label="Dates" value={range} onChange={setRange} />
           <RefreshButton onClick={() => void load()} loading={loading} label="Refresh checkpoints" />
+          <PrintSelectedButton sel={sel} doctype="Security Checkpoint" />
           {boot.can_setup && <ToolbarButton onClick={() => setEditing("new")}><Plus className="h-4 w-4" /> Add checkpoint</ToolbarButton>}
         </>
       }
@@ -96,12 +101,13 @@ export function Checkpoints() {
       <Card title="Checkpoints">
         <ScrollTable className="mt-3">
           <table className="w-full text-[13px]">
-            <thead className={STICKY_HEAD}><tr><th className={TH}>Checkpoint</th><th className={TH}>{T.Site}</th><th className={TH}>Position</th><th className={TH}>Valid</th><th className={TH}>Refused</th><th className={TH}>Last valid scan</th><th className={TH} /></tr></thead>
+            <thead className={STICKY_HEAD}><tr><SelectAllTH sel={sel} names={data?.checkpoints.map((r) => r.name) ?? []} /><th className={TH}>Checkpoint</th><th className={TH}>{T.Site}</th><th className={TH}>Position</th><th className={TH}>Valid</th><th className={TH}>Refused</th><th className={TH}>Last valid scan</th><th className={TH} /></tr></thead>
             <tbody>
-              {!data ? <TableRowsSkeleton cols={7} rows={4} /> : data.checkpoints.length === 0 ? (
-                <tr><td colSpan={7} className="px-4 py-8 text-center text-[var(--sd-muted)]">No checkpoints{scope.farm ? ` at ${scope.farm}` : ""} yet.</td></tr>
+              {!data ? <TableRowsSkeleton cols={8} rows={4} /> : data.checkpoints.length === 0 ? (
+                <tr><td colSpan={8} className="px-4 py-8 text-center text-[var(--sd-muted)]">No checkpoints{scope.farm ? ` at ${scope.farm}` : ""} yet.</td></tr>
               ) : data.checkpoints.map((c) => (
                 <tr key={c.name} className={cn("border-t border-[var(--sd-line-soft)]", !c.active && "opacity-55")}>
+                  <SelectTD sel={sel} name={c.name} label={c.checkpoint_name} />
                   <td className={TD}>{c.checkpoint_name}<div className="text-[12px] text-[var(--sd-quiet)]">{[c.name, c.location_hint].filter(Boolean).join(" · ")}{!c.active && " · inactive"}</div></td>
                   <td className={TD}>{c.farm || "—"}</td>
                   <td className={TD}>{c.has_position ? <span>Set{c.position_accuracy_m ? ` (±${Math.round(c.position_accuracy_m)} m)` : ""}<div className="text-[12px] text-[var(--sd-quiet)]">fence {c.radius_m ?? 3} m</div></span> : <Verdict ok={false}>Not set</Verdict>}</td>

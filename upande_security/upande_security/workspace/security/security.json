@@ -144,13 +144,6 @@
    "type": "DocType"
   },
   {
-   "color": "Yellow",
-   "doc_view": "List",
-   "label": "Sticker Requests",
-   "link_to": "Staff Vehicle Sticker Request",
-   "type": "DocType"
-  },
-  {
    "doc_view": "List",
    "label": "Security Block",
    "link_to": "Security Block",

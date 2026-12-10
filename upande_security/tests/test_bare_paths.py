@@ -34,7 +34,6 @@ from upande_security import hooks
 #: care which, only that the path reaches something.
 GATE_APP_BARE_PATHS = (
 	"approved_appointments",
-	"approve_staff_sticker_request",
 	"book_customer_appointment",
 	"check_in_shift",
 	"check_in_visitor",
@@ -62,7 +61,6 @@ GATE_APP_BARE_PATHS = (
 	"list_checked_in_staff",
 	"list_incident_categories",
 	"list_incidents",
-	"list_sticker_requests",
 	"list_supplier_badges",
 	"list_today_staff_attendance",
 	"my_assets_at_farm",
@@ -70,7 +68,6 @@ GATE_APP_BARE_PATHS = (
 	"my_incidents",
 	"notify_host",
 	"pending_approvals",
-	"reject_staff_sticker_request",
 	"report_asset_missing",
 	"scan_asset",
 	"search_customers",
@@ -127,7 +124,6 @@ OTHER_BARE_PATHS = (
 	"list_staff_movements",
 	"my_patrol_reports",
 	"security_analytics_summary",
-	"submit_staff_sticker_request",
 	"update_workplace_injury",
 	"security_shift_assignment_tab_fetch",
 	# Legacy Tractor Daily Task flow, still called by older handset builds.

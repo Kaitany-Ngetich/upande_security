@@ -293,9 +293,14 @@ def _summary(user, farm, start, end):
 		fields=["name", "party_type", "employee_name", "vehicle_plate"],
 		limit_page_length=200,
 	)
+	# The same incidents the book shows: those that happened in the shift, and
+	# those reported (so logged in the book) during it, even if back-dated.
+	logged = frappe.get_all(OB, filters={"farm": farm, "entry_time": ["between", [start, end]], "incident": ["is", "set"]},
+		pluck="incident")
 	incidents = frappe.get_all(
 		"Incident Report",
-		filters=[["farm", "=", farm], ["incident_datetime", "between", [start, end]]],
+		filters=[["farm", "=", farm]],
+		or_filters=[["incident_datetime", "between", [start, end]]] + ([["name", "in", list(set(logged))]] if logged else []),
 		fields=["name", "nature_of_incident", "severity", "status"],
 		order_by="incident_datetime asc",
 		limit_page_length=50,
@@ -369,6 +374,9 @@ def _handover_row(h, with_items=False):
 		"notes": h.notes or "",
 		"summary": h.summary or "",
 		"response_note": h.response_note or "",
+		"reviewed_by": _name(h.reviewed_by) if h.get("reviewed_by") else "",
+		"reviewed_at": str(h.reviewed_at) if h.get("reviewed_at") else None,
+		"review_note": h.get("review_note") or "",
 	}
 	if with_items:
 		row["items"] = [
@@ -617,3 +625,81 @@ def handover_board(farm=None, date=None, status=None, limit=100):
 	names = frappe.get_all(HO, filters=filters, pluck="name", order_by="handed_over_at desc",
 		limit_page_length=min(cint(limit) or 100, 300))
 	return [_handover_row(frappe.get_doc(HO, n)) for n in names]
+
+
+@frappe.whitelist(methods=["POST"])
+def review_handover(name, note):
+	"""A Security Head settles a disputed handover: what was found and done.
+	The guards involved are told, and it goes in the farm's book."""
+	require_feature(FEATURE)
+	user = frappe.session.user
+	h = frappe.get_doc(HO, name)
+	if not (REVIEW_ROLES & set(frappe.get_roles(user)) and _can_review(user, h.farm)):
+		frappe.throw(_("Not permitted."), frappe.PermissionError)
+	if h.status != "Disputed":
+		frappe.throw(_("Only a disputed handover is reviewed."))
+	if h.get("review_note"):
+		frappe.throw(_("This handover was already reviewed by {0}.").format(_name(h.reviewed_by)))
+	note = (note or "").strip()[:2000]
+	if len(note) < 3:
+		frappe.throw(_("Say how it was settled."))
+	h.reviewed_by = user
+	h.reviewed_at = now_datetime()
+	h.review_note = note
+	h.flags.ignore_links = True
+	h.save(ignore_permissions=True)
+	_add_entry(user, h.farm, h.post, "Correction", f"Disputed handover {h.outgoing_name} -> {h.incoming_name} reviewed by {_name(user)}: {note}",
+		None, handover=h.name)
+	for u in {h.outgoing_user, h.incoming_user} - {None, ""}:
+		_push(u, "Handover reviewed", f"{_name(user)}: {note}", {"type": "shift_handover", "name": h.name})
+	return _handover_row(h, True)
+
+
+# --- incidents write the book -------------------------------------------------
+# An Incident Report is the record of an incident; the book logs it so the
+# two never disagree: one entry when it is reported, one when it is resolved
+# or closed. Details stay on the report (injuries, names, anonymity); the book
+# only says what, how serious, where, and links the report. Never raises into
+# the incident's own save.
+
+
+def _incident_line(doc):
+	what = doc.nature_of_incident or "Incident"
+	bits = [f"{doc.name}: {what}"]
+	if doc.severity:
+		bits[0] += f" ({doc.severity})"
+	if doc.location:
+		bits.append(f"at {doc.location}")
+	return " ".join(bits)
+
+
+def _log_incident(doc, category, details, user):
+	from upande_security.api.feature_flags import is_feature_enabled
+
+	if not doc.farm or not is_feature_enabled(FEATURE):
+		return
+	try:
+		shift = _my_shift(user) if user else None
+		post = None
+		if shift and shift.farm == doc.farm:
+			post = shift.block
+		_add_entry(None if doc.is_anonymous else user, doc.farm, post or doc.location, category, details[:4000],
+			shift.name if shift and shift.farm == doc.farm else None, incident=doc.name)
+	except Exception:
+		frappe.log_error(title=f"Occurrence Book: could not log {doc.name}")
+
+
+def on_incident_insert(doc, method=None):
+	if frappe.db.exists(OB, {"incident": doc.name, "category": "Incident"}):
+		return
+	user = doc.reported_by or doc.owner
+	who = "anonymous" if doc.is_anonymous else _name(user)
+	_log_incident(doc, "Incident", f"Incident reported by {who} - {_incident_line(doc)}.", user)
+
+
+def on_incident_update(doc, method=None):
+	before = doc.get_doc_before_save()
+	if not before or before.status == doc.status or doc.status not in ("Resolved", "Closed"):
+		return
+	user = frappe.session.user
+	_log_incident(doc, "Incident", f"{doc.name} {doc.status.lower()} by {_name(user)}.", user)

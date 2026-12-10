@@ -165,7 +165,29 @@ VISIT_KINDS = {
 	"gate_arrival": ("Gate Arrival", "A Visitor Is at the Gate", "At the gate now", "Approve, reschedule or reject", "Review Visit"),
 	"contractor": ("Contractor at the Gate", "A Contractor Is at the Gate", "At the gate now", "Approve, reschedule or reject", "Review Visit"),
 	"new_appointment": ("New Appointment", "A Visit Has Been Booked", "Booked visit", None, "Open Appointment"),
+	"booked": ("Visit Booked", "A Visitor Is Expected", "Expected", None, "View Visit"),
 }
+
+
+def visitor_arrived(doc):
+	"""Is the visitor at the gate now, or is this a visit booked for later?
+	Arrived: registered at the gate (the gate flows set flags.at_gate, a walk-in
+	from the app carries its request key) or already checked in."""
+	flags = getattr(doc, "flags", None) or {}
+	return bool(
+		flags.get("at_gate") or flags.get("skip_booking_sms")
+		or doc.get("custom_check_in_time") or doc.get("custom_idempotency_key")
+		or doc.get("workflow_state") in ("Visitor Checked In", "Pending Host Review")
+	)
+
+
+def visitor_alert_subject(doc):
+	"""Subject of the host's alert: "Visitor at Reception" only when they are."""
+	who = doc.get("customer_name") or "Visitor"
+	if visitor_arrived(doc):
+		return f"Visitor at Reception: {who}"
+	when = doc.get("scheduled_time")
+	return f"Visit booked: {who}" + (f", {format_datetime(when, 'HH:mm, d MMM')}" if when else "")
 
 
 def visit_company_farm(doc):
@@ -180,7 +202,14 @@ def visitor_email(doc, kind="reception", intro=None):
 	"""Body of a visit's email. doc: Appointment (doc, dict or name)."""
 	if isinstance(doc, str):
 		doc = frappe.get_doc("Appointment", doc)
+	# The host's alert goes out when a visit is created - at the gate when the
+	# visitor is there, or ahead of time when it is booked. Say which.
+	if kind == "reception" and not visitor_arrived(doc):
+		kind = "booked"
 	eyebrow, title, banner_label, cta_caption, cta_label = VISIT_KINDS.get(kind) or VISIT_KINDS["reception"]
+	vtype = doc.get("custom_visitor_type") or "Visitor"
+	if kind == "booked" and vtype != "Visitor":
+		title = f"A {vtype} Is Expected"
 	company, farm = visit_company_farm(doc)
 	host = doc.get("custom_meet_with_name") or (
 		frappe.db.get_value("Employee", doc.get("custom_meet_with"), "employee_name") if doc.get("custom_meet_with") else None
@@ -193,6 +222,13 @@ def visitor_email(doc, kind="reception", intro=None):
 				if host else "A visitor has just arrived. Please review and approve their entry.")
 		elif kind == "new_appointment":
 			intro = "A new appointment has been registered."
+		elif kind == "booked":
+			when = doc.get("scheduled_time")
+			intro = "{0}{1} is booked to see you{2}.".format(
+				("Hello " + host + ", ") if host else "",
+				visitor,
+				(" on " + format_datetime(when, "d MMM yyyy 'at' HH:mm")) if when else "",
+			)
 		else:
 			intro = "{0} has arrived at the gate{1}. Please approve, reschedule or reject this visit.".format(
 				visitor, " to see " + host if host else ""
@@ -212,10 +248,11 @@ def visitor_email(doc, kind="reception", intro=None):
 	elif doc.get("custom_vehicles_number_plate"):
 		transport = doc.get("custom_vehicles_number_plate")
 
-	when_label = "Scheduled" if kind == "new_appointment" else "Arrived"
+	ahead = kind in ("new_appointment", "booked")
+	when_label = "Expected" if kind == "booked" else ("Scheduled" if ahead else "Arrived")
 	when = (
 		doc.get("scheduled_time")
-		if kind == "new_appointment"
+		if ahead
 		else (doc.get("custom_check_in_time") or doc.get("scheduled_time") or doc.get("creation"))
 	)
 	return render(
@@ -223,7 +260,8 @@ def visitor_email(doc, kind="reception", intro=None):
 		farm,
 		eyebrow=eyebrow,
 		title=title,
-		banner_label=banner_label,
+		banner_label=(f"Expected {format_datetime(doc.get('scheduled_time'), 'HH:mm, d MMM')}"
+			if kind == "booked" and doc.get("scheduled_time") else banner_label),
 		banner_title=visitor,
 		banner_chip=doc.get("custom_visitor_type"),
 		banner_sub=doc.get("customer_phone_number"),

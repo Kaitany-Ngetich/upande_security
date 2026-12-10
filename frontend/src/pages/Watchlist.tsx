@@ -22,6 +22,7 @@ import { saveWatchEntry, watchlistActivity, watchlistBoard, type WatchActivity, 
 import { useScope } from "@/lib/scope";
 import { cn } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 const TYPES = ["Visitor", "Contractor", "Employee", "Supplier / Driver", "External"];
@@ -67,6 +68,7 @@ export function Watchlist() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Security Watchlist", "Watchlist Activity"], () => void load());
 
   if (boot.features.feature_watchlist === false) return <FeatureOff title="Watchlist" what="The watchlist" />;
   const d = data && !isError(data) ? data : null;
