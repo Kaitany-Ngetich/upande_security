@@ -111,12 +111,14 @@
       <th style="{{ TH }}text-align:right">Time on patrol</th>
       <th style="{{ TH }}text-align:right">Patrolled area</th>
       <th style="{{ TH }}text-align:right">Remaining area</th>
+      <th style="{{ TH }}text-align:right">Expected ({{ r.week.days or 7 }} days)</th>
+      <th style="{{ TH }}text-align:right">Patrolled, daily total</th>
       <th style="{{ TH }}text-align:right">Incidents</th>
       <th style="{{ TH }}text-align:left">Coverage status</th>
     </tr></thead>
     {%- for c in r.week_companies %}
     {%- if r.week_companies | length > 1 %}
-    <tr><td colspan="8" style="padding:10px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:{{ ACCENT }};border-bottom:1px solid {{ LINE }}">{{ c.company | e }}</td></tr>
+    <tr><td colspan="10" style="padding:10px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:{{ ACCENT }};border-bottom:1px solid {{ LINE }}">{{ c.company | e }}</td></tr>
     {%- endif %}
     {%- for f in c.farms %}
     <tr style="page-break-inside:avoid">
@@ -126,13 +128,15 @@
       <td style="{{ TD }}text-align:right">{{ hours(f.patrol_hours) }}</td>
       <td style="{{ TD }}text-align:right">{% if f.covered_ha is not none %}<b>{{ ha(f.covered_ha) }}</b><div style="font-size:10px;color:{{ HINT }}">{{ "%.1f" | format(f.coverage_pct or 0) }}%</div>{% else %}—{% endif %}</td>
       <td style="{{ TD }}text-align:right">{{ ha(f.remaining_ha) if f.remaining_ha is not none else "—" }}</td>
+      <td style="{{ TD }}text-align:right">{% if f.expected_ha %}{{ ha(f.expected_ha) }}<div style="font-size:10px;color:{{ HINT }}">{{ ha(f.area_ha) }} × {{ r.week.days or 7 }}</div>{% else %}—{% endif %}</td>
+      <td style="{{ TD }}text-align:right">{% if f.expected_ha %}<b>{{ ha(f.daily_ha) }}</b><div style="font-size:10px;color:{{ HINT }}">{{ "%.1f" | format(f.expected_pct or 0) }}% of expected</div>{% else %}—{% endif %}</td>
       <td style="{{ TD }}text-align:right;font-weight:600;color:{{ RED if f.incidents else INK }}">{{ f.incidents }}</td>
       <td style="{{ TD }}">{% if f.status %}<span style="display:inline-block;width:10px;height:10px;border-radius:5px;background:{{ f.status.colour }};margin-right:6px;vertical-align:-1px"></span><span style="color:{{ f.status.colour }};font-weight:600">{{ f.status.label }}</span>{% else %}<span style="color:{{ HINT }}">No boundary</span>{% endif %}</td>
     </tr>
     {%- endfor %}
     {%- endfor %}
   </table>
-  <p style="font-size:10px;color:{{ HINT }};margin:6px 0 0">Over the 7 days: patrolled area is the ground within {% if r.week.sweep_offset_m %}{{ r.week.sweep_offset_m }} m{% else %}each farm's sweep offset{% endif %} either side of the paths guards walked, inside the farm, overlap counted once. Coverage status: high 60% of the farm or more · half covered 40–60% · needs attention under 40%.</p>
+  <p style="font-size:10px;color:{{ HINT }};margin:6px 0 0">Over the 7 days: patrolled area is the ground within {% if r.week.sweep_offset_m %}{{ r.week.sweep_offset_m }} m{% else %}each farm's sweep offset{% endif %} either side of the paths guards walked, inside the farm, overlap counted once. Expected is the farm's area for each of the {{ r.week.days or 7 }} days; patrolled, daily total adds up each day's patrolled area, so ground walked on several days counts each day. Coverage status: high 60% of the farm or more · half covered 40–60% · needs attention under 40%.</p>
   {%- endif %}
 
   {#- ── Gate and shift sections (visitors, contractors, staff, vehicles, shifts) ── -#}
@@ -193,6 +197,46 @@
   {%- endfor %}
 
   {#- ── Patrol details, company by company: each farm's guard ranking with its coverage map under it ── -#}
+  {#- ── Area coverage for the report's period: one row per farm ── -#}
+  {%- set measured_companies = [] %}
+  {%- for c in r.companies or [] %}{% if c.farms | selectattr("covered_ha", "ne", none) | list %}{% set _ = measured_companies.append(c) %}{% endif %}{% endfor %}
+  {%- if measured_companies %}
+  {{ section("Area coverage", ACCENT, r.period_text ~ " · each farm's area against the ground guards patrolled") }}
+  <table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%">
+    <thead><tr>
+      <th style="{{ TH }}text-align:left">Farm</th>
+      <th style="{{ TH }}text-align:right">Guards who patrolled</th>
+      <th style="{{ TH }}text-align:right">Farm area</th>
+      <th style="{{ TH }}text-align:right">Area covered</th>
+      <th style="{{ TH }}text-align:right">Remaining to cover</th>
+    </tr></thead>
+    {%- set tot = namespace(guards=0, area=0, covered=0, remaining=0) %}
+    {%- for c in measured_companies %}
+    {%- if measured_companies | length > 1 %}
+    <tr><td colspan="5" style="padding:10px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:{{ ACCENT }};border-bottom:1px solid {{ LINE }}">{{ c.company | e }}</td></tr>
+    {%- endif %}
+    {%- for f in c.farms if f.covered_ha is not none %}
+    {%- set tot.guards = tot.guards + (f.guards or 0) %}{% set tot.area = tot.area + (f.area_ha or 0) %}{% set tot.covered = tot.covered + f.covered_ha %}{% set tot.remaining = tot.remaining + (f.remaining_ha or 0) %}
+    <tr style="page-break-inside:avoid">
+      <td style="{{ TD }}font-weight:700">{{ f.farm | e }}</td>
+      <td style="{{ TD }}text-align:right">{{ f.guards if f.guards is not none else "—" }}</td>
+      <td style="{{ TD }}text-align:right">{{ ha(f.area_ha) }}</td>
+      <td style="{{ TD }}text-align:right;font-weight:600;color:{{ GREEN }}">{{ ha(f.covered_ha) }}<div style="font-size:10px;color:{{ HINT }};font-weight:400">{{ "%.1f" | format(f.coverage_pct or 0) }}%</div></td>
+      <td style="{{ TD }}text-align:right;font-weight:600;color:{{ RED if f.remaining_ha else INK }}">{{ ha(f.remaining_ha) }}</td>
+    </tr>
+    {%- endfor %}
+    {%- endfor %}
+    <tr style="background:{{ TINT }}">
+      <td style="{{ TD }}font-weight:700">Total</td>
+      <td style="{{ TD }}text-align:right;font-weight:700">{{ tot.guards }}</td>
+      <td style="{{ TD }}text-align:right;font-weight:700">{{ ha(tot.area) }}</td>
+      <td style="{{ TD }}text-align:right;font-weight:700;color:{{ GREEN }}">{{ ha(tot.covered) }}<div style="font-size:10px;color:{{ HINT }};font-weight:400">{{ "%.1f" | format(100 * tot.covered / tot.area if tot.area else 0) }}%</div></td>
+      <td style="{{ TD }}text-align:right;font-weight:700;color:{{ RED if tot.remaining else INK }}">{{ ha(tot.remaining) }}</td>
+    </tr>
+  </table>
+  <p style="font-size:10px;color:{{ HINT }};margin:6px 0 0">Area covered: the ground within each farm's sweep offset either side of the paths guards walked in this period, inside the farm, overlap counted once. Remaining: farm area not yet covered. Farms without a boundary are left out.</p>
+  {%- endif %}
+
   {%- if r.companies %}{% set d = r.ranking or {} %}
   {%- for c in r.companies %}
   {{ section(c.company ~ " · patrols", ACCENT, "Guard ranking and patrol coverage map for each farm" if r.coverage_maps else "Guard ranking for each farm", new_page=(not loop.first or (r.gate_sections or []) | length > 0)) }}

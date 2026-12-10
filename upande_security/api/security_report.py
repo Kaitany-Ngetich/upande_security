@@ -982,6 +982,19 @@ def _doctype_section(dt, start, end, farm=None, company=None):
 SUMMARY_DAYS = 7
 
 
+def _daily_area(first, last, farm=None, company=None):
+	"""{farm: each day's patrolled hectares added up} - ground walked on
+	several days counts each day, as the farm is meant to be covered daily."""
+	total = {}
+	day = first
+	while day <= last:
+		for f in _ranking("custom", str(day), str(day), farm, company).get("farms") or []:
+			if f.get("covered_ha") is not None:
+				total[f["farm"]] = total.get(f["farm"], 0) + f["covered_ha"]
+		day = frappe.utils.add_days(day, 1)
+	return {k: round(v, 2) for k, v in total.items()}
+
+
 def _week_summary(last, farm=None, company=None):
 	"""The patrol summary at the top of the report: the last SUMMARY_DAYS
 	security days up to the report's last day, whole days whatever half the
@@ -990,9 +1003,12 @@ def _week_summary(last, farm=None, company=None):
 	first_w, last_w, start_w, end_w = resolve_window("custom", str(frappe.utils.add_days(last, 1 - SUMMARY_DAYS)), str(last))
 	ranking = _ranking("custom", str(first_w), str(last_w), farm, company)
 	incidents = dict(_incidents(start_w, end_w, farm, company)["by_farm"])
+	# Each day's covered hectares added up: the farm is meant to be covered
+	# every day, so over the week the target is its area times the days.
+	daily_ha = _daily_area(first_w, last_w, farm, company)
 	return {"from_date": str(first_w), "to_date": str(last_w), "start": str(start_w), "end": str(end_w),
 		"period_text": window_label(start_w, end_w), "farms": ranking.get("farms") or [], "incidents": incidents,
-		"sweep_offset_m": ranking.get("sweep_offset_m")}
+		"sweep_offset_m": ranking.get("sweep_offset_m"), "days": SUMMARY_DAYS, "daily_ha": daily_ha}
 
 
 def build_report(first, last, farm=None, company=None, sections=SECTIONS, half="all", doctypes=()):
@@ -1238,6 +1254,13 @@ def render_html(report, note=None, with_watchlist=False, for_pdf=False):
 	if r.get("week"):
 		r.week = frappe._dict(r.week)
 		r.week_companies = _companies(r, r.week.farms, r.week.incidents)
+		days, daily = r.week.get("days") or SUMMARY_DAYS, r.week.get("daily_ha") or {}
+		for c in r.week_companies:
+			for f in c.farms:
+				# Only farms with a boundary have an area to aim for.
+				f.expected_ha = f.area_ha * days if f.area_ha and f.covered_ha is not None else None
+				f.daily_ha = round(daily.get(f.farm, 0), 2) if f.expected_ha else None
+				f.expected_pct = round(100 * f.daily_ha / f.expected_ha, 1) if f.expected_ha else None
 	# The at-a-glance hectares match the summary table: every measured farm,
 	# an unpatrolled one included.
 	measured = [f for c in r.companies for f in c.farms if f.covered_ha is not None]
