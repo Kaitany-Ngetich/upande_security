@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from "react";
  */
 
 export const VIEWS = [
+  // The day at a glance
+  "overview",
   // Gate operations
   "visitors",
   "contractors",
@@ -26,6 +28,7 @@ export const VIEWS = [
   "checkpoints",
   "watchlist",
   "alerts",
+  "occurrence",
   // CCTV (shown only while the module is switched on)
   "cctv-live",
   "cctv-alerts",
@@ -42,11 +45,12 @@ export const VIEWS = [
   "devices",
   // Admin
   "settings",
+  "records",
 ] as const;
 
 export type View = (typeof VIEWS)[number];
 
-export const DEFAULT_VIEW: View = "visitors";
+export const DEFAULT_VIEW: View = "overview";
 
 const KNOWN: ReadonlySet<string> = new Set<string>(VIEWS);
 

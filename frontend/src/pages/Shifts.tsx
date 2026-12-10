@@ -25,6 +25,7 @@ import { cancelShift, createShift, schedulingOptions, shiftBoard, type ShiftBoar
 import { useScope, useTerms } from "@/lib/scope";
 import { cn, todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 /** Did the guard clock in for this shift, and on time? */
 function Attendance({ r }: { r: ShiftRow }) {
@@ -119,6 +120,7 @@ export function Shifts() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Security Guard Shift Assignment", "Security Checkin", "Security Guard Off Days"], () => void load());
 
   const s = board?.summary;
   const plan = !!opts?.can_plan;

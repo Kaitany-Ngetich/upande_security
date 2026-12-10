@@ -3,6 +3,9 @@ import { Picker } from "@/components/ui/picker";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { LinkInput } from "@/components/settings/LinkInput";
+import { useState } from "react";
+import { Paperclip, X } from "lucide-react";
+import { uploadFile } from "@/lib/frappe";
 
 export interface FieldMeta {
   fieldname: string; fieldtype: string; label: string | null; options: string | null; description: string | null;
@@ -48,6 +51,14 @@ export function FieldInput({ df, value, onChange, disabled, id }: {
       return <LinkInput id={id} doctype={df.options || ""} value={asText(value)} onChange={onChange} disabled={ro} />;
     case "Time":
       return <Input id={id} type="time" value={asText(value).slice(0, 5)} disabled={ro} onChange={(e) => onChange(e.target.value ? `${e.target.value}:00` : null)} />;
+    case "Datetime":
+      return <Input id={id} type="datetime-local" value={asText(value).slice(0, 16).replace(" ", "T")} disabled={ro} onChange={(e) => onChange(e.target.value ? `${e.target.value.replace("T", " ")}:00` : null)} />;
+    case "Attach":
+    case "Attach Image":
+      return <AttachInput id={id} value={asText(value)} onChange={onChange} disabled={ro} image={df.fieldtype === "Attach Image"} />;
+    case "Geolocation":
+      // Drawn on a map in the apps; here only whether one is set.
+      return <p className="text-[13px] text-[var(--sd-muted)]">{value ? "Shape set (edit it on the map)" : "No shape yet"}</p>;
     case "Date":
       return <Input id={id} type="date" value={asText(value).slice(0, 10)} disabled={ro} onChange={(e) => onChange(e.target.value || null)} />;
     case "Color":
@@ -62,4 +73,41 @@ export function FieldInput({ df, value, onChange, disabled, id }: {
       // Data, Autocomplete, Phone, and anything else plain.
       return <Input id={id} value={asText(value)} disabled={ro} onChange={(e) => onChange(e.target.value)} />;
   }
+}
+
+/** A file field: what is attached (opens in a new tab), replace it, or clear it. */
+function AttachInput({ id, value, onChange, disabled, image }: { id?: string; value: string; onChange: (v: unknown) => void; disabled?: boolean; image?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    setErr("");
+    const r = await uploadFile(f);
+    setBusy(false);
+    if ("error" in r) return void setErr(r.error);
+    onChange(r.file_url);
+  };
+  const name = value ? decodeURIComponent(value.split("/").pop() || value) : "";
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        {value ? (
+          <a href={value} target="_blank" rel="noreferrer" className="min-w-0 truncate text-[13px] text-[var(--sd-target)] underline">
+            {image ? <img src={value} alt="" className="h-12 w-12 rounded object-cover" /> : name}
+          </a>
+        ) : <span className="text-[13px] text-[var(--sd-quiet)]">Nothing attached</span>}
+        {!disabled && (
+          <>
+            <label className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-md border border-[var(--sd-line)] px-2.5 text-[12px] hover:bg-[var(--sd-line-soft)]">
+              <Paperclip className="h-3.5 w-3.5" /> {busy ? "Uploading…" : value ? "Replace" : "Attach"}
+              <input id={id} type="file" className="hidden" accept={image ? "image/*" : undefined} disabled={busy} onChange={(e) => void pick(e.target.files?.[0])} />
+            </label>
+            {value && <button type="button" aria-label="Remove file" className="grid size-7 place-items-center rounded-md text-[var(--sd-quiet)] hover:text-[var(--sd-data-red)]" onClick={() => onChange(null)}><X className="h-3.5 w-3.5" /></button>}
+          </>
+        )}
+      </div>
+      {err && <span className="text-[12px] text-[var(--sd-data-red)]">{err}</span>}
+    </div>
+  );
 }

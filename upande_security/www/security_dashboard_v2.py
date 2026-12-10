@@ -84,6 +84,8 @@ def get_context(context):
 			"full_name": user_doc.get("full_name") or user_id,
 			"user_image": user_doc.get("user_image") or "",
 			"site_name": frappe.local.site,
+			# Only used off nginx (a bare local bench), where socket.io has its own port.
+			"socketio_port": frappe.conf.socketio_port,
 			"roles": roles,
 			"csrf_token": csrf_token,
 		}

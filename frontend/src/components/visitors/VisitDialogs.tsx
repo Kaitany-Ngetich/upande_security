@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { EmployeePicker } from "@/components/EmployeePicker";
+import { LinkInput } from "@/components/settings/LinkInput";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -9,7 +10,7 @@ import { Picker } from "@/components/ui/picker";
 import { Textarea } from "@/components/ui/textarea";
 import { isError } from "@/lib/frappe";
 import { useScope, useTerms } from "@/lib/scope";
-import { checkIn, checkOut, farmGates, reviewVisit, walkIn, type Visit } from "@/lib/visitors-api";
+import { bookVisit, checkIn, checkOut, farmGates, reviewVisit, walkIn, type Visit } from "@/lib/visitors-api";
 
 const TRANSPORT = ["On Foot", "Vehicle", "Motorcycle", "Taxi"];
 
@@ -272,7 +273,10 @@ export function ReviewDialog({ visit, action, onClose, onDone }: {
 export function WalkInDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const T = useTerms();
   const toast = useToast();
-  const { scope, farmsInScope } = useScope();
+  const { boot, scope, farmsInScope } = useScope();
+  const kinds = boot.other_visit_types ?? [];
+  const [vtype, setVtype] = useState<"Visitor" | "Other Visit">("Visitor");
+  const [kind, setKind] = useState("");
   const [f, setF] = useState({
     customer_name: "", phone: "", id_number: "", organization: "", purpose: "",
     transport: "On Foot", plate: "", colour: "", passengers: "", farm: "",
@@ -289,6 +293,8 @@ export function WalkInDialog({ open, onClose, onDone }: { open: boolean; onClose
       transport: "On Foot", plate: "", colour: "", passengers: "", farm: scope.farm || (farmsInScope.length === 1 ? farmsInScope[0] : ""),
     });
     setHost("");
+    setVtype("Visitor");
+    setKind("");
     setTried(false);
   }, [open, scope.farm, farmsInScope]);
 
@@ -297,6 +303,7 @@ export function WalkInDialog({ open, onClose, onDone }: { open: boolean; onClose
   if (!f.customer_name.trim()) problems.push("Enter the visitor's name.");
   if (!f.phone.trim()) problems.push("Enter the visitor's phone number.");
   if (!host) problems.push("Choose who they are visiting.");
+  if (vtype === "Other Visit" && !kind) problems.push("Choose what kind of visit it is.");
   if (!f.farm && farmsInScope.length > 0) problems.push(`Choose the ${T.site}.`);
   if (driving && !f.plate.trim()) problems.push("Enter the number plate.");
 
@@ -317,6 +324,8 @@ export function WalkInDialog({ open, onClose, onDone }: { open: boolean; onClose
       passengers: driving && f.passengers ? Number(f.passengers) : undefined,
       farm: f.farm || undefined,
       company: scope.company || undefined,
+      visitor_type: vtype,
+      other_visit_type: vtype === "Other Visit" ? kind : undefined,
     });
     setBusy(false);
     if (isError(r)) return void toast(r.error, "error");
@@ -337,6 +346,12 @@ export function WalkInDialog({ open, onClose, onDone }: { open: boolean; onClose
           <DialogDescription>Someone at the gate without a booking. They are checked in straight away.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 sm:grid-cols-2">
+          {kinds.length > 0 && (
+            <>
+              <Field label="Type of visit" htmlFor="wi-type"><Picker id="wi-type" label="Type of visit" value={vtype} onChange={(v) => setVtype((v as "Visitor" | "Other Visit") || "Visitor")} options={["Visitor", "Other Visit"]} /></Field>
+              {vtype === "Other Visit" ? <Field label="Kind" htmlFor="wi-kind"><Picker id="wi-kind" label="Kind" value={kind} onChange={(v) => setKind(v || "")} options={kinds} placeholder="Mechanic, service provider…" /></Field> : <span />}
+            </>
+          )}
           <Field label="Full name" htmlFor="wi-name"><Input id="wi-name" value={f.customer_name} onChange={set("customer_name")} /></Field>
           <Field label="Phone" htmlFor="wi-phone"><Input id="wi-phone" inputMode="tel" value={f.phone} onChange={set("phone")} /></Field>
           <Field label="ID number" htmlFor="wi-id"><Input id="wi-id" value={f.id_number} onChange={set("id_number")} /></Field>
@@ -363,6 +378,103 @@ export function WalkInDialog({ open, onClose, onDone }: { open: boolean; onClose
         </div>
         {tried && <Problems list={problems} />}
         <Actions busy={busy} label="Check in walk-in" onCancel={onClose} onSave={save} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Book a visit ahead for any host: approved at once, the visitor gets their visit code by SMS. */
+export function BookVisitDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+  const toast = useToast();
+  const { boot } = useScope();
+  const kinds = boot.other_visit_types ?? [];
+  const blank = { visitor_name: "", phone: "", id_number: "", organization: "", purpose: "", when: "", transport: "On Foot", plate: "", colour: "" };
+  const [f, setF] = useState(blank);
+  const [host, setHost] = useState("");
+  const [vtype, setVtype] = useState<"Visitor" | "Customer" | "Other Visit">("Visitor");
+  const [customer, setCustomer] = useState("");
+  const [kind, setKind] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
+  useEffect(() => {
+    if (!open) return;
+    setF(blank);
+    setHost("");
+    setVtype("Visitor");
+    setCustomer("");
+    setKind("");
+    setTried(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const driving = f.transport !== "On Foot";
+  const problems: string[] = [];
+  if (!f.visitor_name.trim()) problems.push("Enter the visitor's name.");
+  if (!f.phone.trim()) problems.push("Enter the visitor's phone number - the visit code goes to it.");
+  if (!host) problems.push("Choose who they are visiting.");
+  if (!f.when) problems.push("Choose the date and time.");
+  if (vtype === "Customer" && !customer) problems.push("Choose the customer they come from.");
+  if (vtype === "Other Visit" && !kind) problems.push("Choose what kind of visit it is.");
+  if (driving && !f.plate.trim()) problems.push("Enter the number plate.");
+
+  const save = async () => {
+    setTried(true);
+    if (problems.length) return;
+    setBusy(true);
+    const r = await bookVisit({
+      host, visitor_name: f.visitor_name.trim(), phone: f.phone.trim(), scheduled_time: `${f.when.replace("T", " ")}:00`,
+      purpose: f.purpose.trim() || undefined, id_number: f.id_number.trim() || undefined, organization: f.organization.trim() || undefined,
+      transport: f.transport, plate: driving ? f.plate.trim() : undefined, colour: driving ? f.colour.trim() : undefined,
+      visitor_type: vtype, customer: vtype === "Customer" ? customer : undefined, other_visit_type: vtype === "Other Visit" ? kind : undefined,
+    });
+    setBusy(false);
+    if (isError(r)) return void toast(r.error, "error");
+    toast(`${r.customer_name} booked.`, "ok", { hint: r.name });
+    onClose();
+    onDone();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Book a visit</DialogTitle>
+          <DialogDescription>Approved straight away for the host; the gate checks the visitor in when they arrive.</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5"><Label htmlFor="bv-type">Type of visit</Label>
+            <Picker id="bv-type" label="Type of visit" value={vtype} onChange={(v) => setVtype((v as "Visitor" | "Customer" | "Other Visit") || "Visitor")}
+              options={kinds.length ? ["Visitor", "Customer", "Other Visit"] : ["Visitor", "Customer"]} />
+          </div>
+          {vtype === "Customer" ? (
+            <div className="flex flex-col gap-1.5"><Label htmlFor="bv-cust">Customer</Label><LinkInput id="bv-cust" doctype="Customer" value={customer} onChange={(v) => setCustomer(String(v || ""))} /></div>
+          ) : vtype === "Other Visit" ? (
+            <div className="flex flex-col gap-1.5"><Label htmlFor="bv-kind">Kind</Label><Picker id="bv-kind" label="Kind" value={kind} onChange={(v) => setKind(v || "")} options={kinds} /></div>
+          ) : <span />}
+          <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="bv-name">{vtype === "Customer" ? "Person coming" : "Visitor's name"}</Label><Input id="bv-name" value={f.visitor_name} onChange={set("visitor_name")} /></div>
+          <div className="flex flex-col gap-1.5"><Label htmlFor="bv-phone">Phone</Label><Input id="bv-phone" inputMode="tel" value={f.phone} onChange={set("phone")} /></div>
+          <div className="flex flex-col gap-1.5"><Label htmlFor="bv-id">ID number</Label><Input id="bv-id" value={f.id_number} onChange={set("id_number")} placeholder="Optional" /></div>
+          <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="bv-host">Visiting</Label><EmployeePicker id="bv-host" value={host} onChange={(id) => setHost(id)} placeholder="Search the host" /></div>
+          <div className="flex flex-col gap-1.5"><Label htmlFor="bv-when">Date and time</Label><Input id="bv-when" type="datetime-local" value={f.when} onChange={set("when")} /></div>
+          <div className="flex flex-col gap-1.5"><Label htmlFor="bv-org">Organisation</Label><Input id="bv-org" value={f.organization} onChange={set("organization")} placeholder="Optional" /></div>
+          <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="bv-purpose">Purpose</Label><Textarea id="bv-purpose" rows={2} value={f.purpose} onChange={set("purpose")} /></div>
+          <div className="flex flex-col gap-1.5 sm:col-span-2">
+            <Label>Coming by</Label>
+            <Picker label="Coming by" value={f.transport} onChange={(v) => setF((c) => ({ ...c, transport: v || "On Foot" }))} options={["On Foot", "Vehicle", "Motor Bike"]} />
+          </div>
+          {driving && (
+            <>
+              <div className="flex flex-col gap-1.5"><Label htmlFor="bv-plate">Number plate</Label><Input id="bv-plate" value={f.plate} onChange={(e) => setF((c) => ({ ...c, plate: e.target.value.toUpperCase() }))} /></div>
+              <div className="flex flex-col gap-1.5"><Label htmlFor="bv-colour">Colour</Label><Input id="bv-colour" value={f.colour} onChange={set("colour")} placeholder="Optional" /></div>
+            </>
+          )}
+        </div>
+        {tried && problems.length > 0 && <ul className="list-disc pl-5 text-[12px] text-[var(--sd-data-red)]">{problems.map((p) => <li key={p}>{p}</li>)}</ul>}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button onClick={save} disabled={busy}>{busy ? "Booking…" : "Book visit"}</Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

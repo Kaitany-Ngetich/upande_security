@@ -1,7 +1,6 @@
 import { call } from "@/lib/frappe";
 
 const M = "upande_security.api.dashboard_v2";
-const SA = "upande_security.api.security_api";
 
 // --- vehicle stickers ----------------------------------------------------------------
 
@@ -10,18 +9,11 @@ export interface Sticker {
   name: string; sticker_number: number; company: string; employee: string | null; employee_name: string | null;
   vehicle_type: string; plate_number: string; color: string | null; status: StickerStatus; qr_image: string | null; creation: string;
 }
-export interface StickerRequest {
-  name: string; employee: string; employee_name: string; vehicle_type: string; plate_number: string; color: string;
-  collection_farm: string; collection_point: string; status: "Pending" | "Approved" | "Rejected"; review_notes: string;
-  linked_sticker: string; creation: string;
-}
 export const stickerBoard = (args: { company?: string; status?: string; search?: string; start?: number }) =>
   call<{ counts: Record<StickerStatus, number>; total: number; start: number; rows: Sticker[]; can_manage: boolean }>(`${M}.sticker_board`, args);
 export const setStickerStatus = (name: string, status: StickerStatus) => call<{ ok: true; status: StickerStatus }>(`${M}.set_sticker_status`, { name, status });
-/** list_sticker_requests answers with a bare list; call() hands arrays back as they are. */
-export const stickerRequests = (status: string) => call<StickerRequest[]>(`${SA}.list_sticker_requests`, { status, limit: 500 });
-export const approveRequest = (request_name: string) => call<{ sticker?: string; sticker_number?: number }>(`${SA}.approve_staff_sticker_request`, { request_name });
-export const rejectRequest = (request_name: string, review_notes: string) => call<{ ok?: boolean }>(`${SA}.reject_staff_sticker_request`, { request_name, review_notes });
+export const createSticker = (args: { employee: string; vehicle_type: "Vehicle" | "Motorcycle"; plate_number: string; color?: string }) =>
+  call<{ ok: true; name: string; sticker_number: number; company: string; employee_name: string }>(`${M}.create_sticker`, args);
 
 // --- checkpoints ---------------------------------------------------------------------
 

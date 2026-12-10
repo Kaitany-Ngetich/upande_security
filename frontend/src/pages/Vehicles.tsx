@@ -164,7 +164,10 @@ export function Vehicles() {
                 rows.map((r) => (
                   <tr key={r.name} className="border-t border-[var(--sd-line-soft)]">
                     <td className={TD}>{r.vehicle_no}<div className="text-[12px] text-[var(--sd-quiet)]">{r.asset}</div></td>
-                    <td className={TD}>{r.task_description || "—"}</td>
+                    <td className={TD}>
+                      {r.task_description || "—"}
+                      {r.destination && <div className="text-[12px] text-[var(--sd-quiet)]">To {r.destination}</div>}
+                    </td>
                     <td className={TD}><Side time={r.gate_exit_time} status={r.gate_exit_status} place={[r.from_farm, r.exit_gate].filter(Boolean).join(" · ")} /></td>
                     <td className={TD}><Side time={r.gate_entry_time} status={r.gate_entry_status} place={[r.to_farm, r.entry_gate].filter(Boolean).join(" · ")} /></td>
                     <td className={cn(TD, "text-[12px]")}>{legSide(r) === "out" ? <span className="font-medium text-[var(--sd-target)]">Still out</span> : "Back"}</td>

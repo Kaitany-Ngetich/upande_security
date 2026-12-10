@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BadgeCheck, LogIn, LogOut, UserPlus } from "lucide-react";
+import { BadgeCheck, LogIn, LogOut, UserPlus, CalendarPlus } from "lucide-react";
 import { ClearFiltersPill } from "@/components/ClearFiltersPill";
 import { DateRangePicker, type DateRange } from "@/components/DateRangePicker";
 import { FilterSelect } from "@/components/FilterSelect";
@@ -14,11 +14,12 @@ import { ToolbarButton } from "@/components/ToolbarButton";
 import { Button } from "@/components/ui/button";
 import { FeatureOff } from "@/components/FeatureOff";
 import { CrewDialog } from "@/components/visitors/CrewDialog";
-import { CheckInDialog, CheckOutDialog, ReviewDialog, WalkInDialog } from "@/components/visitors/VisitDialogs";
+import { BookVisitDialog, CheckInDialog, CheckOutDialog, ReviewDialog, WalkInDialog } from "@/components/visitors/VisitDialogs";
 import { isError } from "@/lib/frappe";
 import { useScope, useTerms } from "@/lib/scope";
 import { cn, todayISO } from "@/lib/utils";
 import { BUCKETS, visitorBoard, type Board, type Bucket, type Visit } from "@/lib/visitors-api";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 
@@ -82,6 +83,7 @@ function VisitBoard({ kind }: { kind: Kind }) {
   const [checkingOut, setCheckingOut] = useState<Visit | null>(null);
   const [reviewing, setReviewing] = useState<{ visit: Visit; action: string } | null>(null);
   const [walkIn, setWalkIn] = useState(false);
+  const [booking, setBooking] = useState(false);
   const [crewOf, setCrewOf] = useState<Visit | null>(null);
 
   useEffect(() => {
@@ -99,7 +101,7 @@ function VisitBoard({ kind }: { kind: Kind }) {
       to_date: range.to,
       company: scope.company || undefined,
       farm: scope.farm || undefined,
-      visitor_type: JSON.stringify(contractors ? ["Contractor"] : type ? [type] : ["Visitor", "Customer"]),
+      visitor_type: JSON.stringify(contractors ? ["Contractor"] : type ? [type] : boot.visitor_types.filter((t) => t !== "Contractor")),
       search: debounced || undefined,
       start,
       page_length: PAGE,
@@ -110,11 +112,13 @@ function VisitBoard({ kind }: { kind: Kind }) {
       return;
     }
     setBoard(r as Board);
-  }, [bucket, range, scope, type, debounced, start, toast, contractors]);
+  }, [bucket, range, scope, type, debounced, start, toast, contractors, boot.visitor_types]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useLive(["Appointment"], () => void load());
 
   // The gate does not wait for someone to press refresh.
   useEffect(() => {
@@ -179,7 +183,7 @@ function VisitBoard({ kind }: { kind: Kind }) {
           <ScopePicker />
           {bucket !== "on_site" && <DateRangePicker label="Dates" value={range} onChange={setRange} />}
           {!contractors && (
-            <FilterSelect label="Type" value={type} onChange={setType} options={boot.visitor_types.filter((t) => t !== "Contractor")} allLabel="Visitors & customers" />
+            <FilterSelect label="Type" value={type} onChange={setType} options={boot.visitor_types.filter((t) => t !== "Contractor")} allLabel="All but contractors" />
           )}
           <SearchInput value={search} onChange={setSearch} placeholder="Name, phone, ID, plate" aria-label="Search visits" />
           <ClearFiltersPill
@@ -194,6 +198,11 @@ function VisitBoard({ kind }: { kind: Kind }) {
           {boot.can_check_in_out && !contractors && (
             <ToolbarButton onClick={() => setWalkIn(true)}>
               <UserPlus className="h-4 w-4" /> Walk-in
+            </ToolbarButton>
+          )}
+          {boot.can_book_visit && !contractors && (
+            <ToolbarButton onClick={() => setBooking(true)}>
+              <CalendarPlus className="h-4 w-4" /> Book a visit
             </ToolbarButton>
           )}
         </>
@@ -235,7 +244,7 @@ function VisitBoard({ kind }: { kind: Kind }) {
                     <td className="px-4 py-3">
                       <div className="font-medium text-[var(--sd-ink)]">{v.customer_name || "—"}</div>
                       <div className="text-[12px] text-[var(--sd-quiet)]">
-                        {[v.custom_visitor_type, v.customer_organization, v.customer_phone_number].filter(Boolean).join(" · ")}
+                        {[v.custom_other_visit_type || v.custom_visitor_type, v.customer_organization || v.custom_customer, v.customer_phone_number].filter(Boolean).join(" · ")}
                       </div>
                     </td>
                     <td className="px-4 py-3">
@@ -319,6 +328,7 @@ function VisitBoard({ kind }: { kind: Kind }) {
         onDone={load}
       />
       <WalkInDialog open={walkIn} onClose={() => setWalkIn(false)} onDone={load} />
+      <BookVisitDialog open={booking} onClose={() => setBooking(false)} onDone={load} />
       <CrewDialog visit={crewOf} onClose={() => setCrewOf(null)} onChanged={load} />
     </PageShell>
   );

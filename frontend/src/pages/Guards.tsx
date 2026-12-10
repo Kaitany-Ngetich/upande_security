@@ -22,6 +22,7 @@ import { useScope, useTerms } from "@/lib/scope";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 100;
 
@@ -48,6 +49,7 @@ export function Guards() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Security Guard"], () => void load());
 
   const d = data && !isError(data) ? data : null;
   const c = d?.counts ?? {};

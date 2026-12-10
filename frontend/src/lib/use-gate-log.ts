@@ -3,10 +3,17 @@ import type { DateRange } from "@/components/DateRangePicker";
 import { useToast } from "@/components/Toast";
 import { isError } from "@/lib/frappe";
 import { gateLog, type LogKind, type LogPage } from "@/lib/gate-api";
+import { useLive } from "@/lib/realtime";
 import { useScope } from "@/lib/scope";
 import { todayISO } from "@/lib/utils";
 
 export const LOG_PAGE = 50;
+
+const LOG_DOCTYPE: Record<LogKind, string> = {
+  dispatch: "Gate Dispatch Verification",
+  receiving: "Gate Receiving Verification",
+  vehicles: "Gate Vehicle Verification",
+};
 
 /** One gate log (dispatch / receiving / vehicles): filters, paging, reload. */
 export function useGateLog<T>(kind: LogKind) {
@@ -41,6 +48,7 @@ export function useGateLog<T>(kind: LogKind) {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive([LOG_DOCTYPE[kind]], () => void load());
 
   const dirty = !!status || !!search || range.from !== todayISO() || range.to !== todayISO();
   const clear = () => {

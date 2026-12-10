@@ -22,6 +22,7 @@ import { patrolReports, reviewPatrolReport, type PatrolReport, type PatrolReport
 import { useScope, useTerms } from "@/lib/scope";
 import { cn, todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 function daysAgo(n: number) {
@@ -75,6 +76,7 @@ export function PatrolReports() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Patrol Report"], () => void load());
 
   const total = page ? page.counts.Submitted + page.counts.Reviewed + page.counts.Flagged : undefined;
   const dirty = !!type || !!search || range.from !== LAST_7().from || range.to !== todayISO();

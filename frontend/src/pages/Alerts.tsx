@@ -19,6 +19,7 @@ import { useScope } from "@/lib/scope";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn, todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 function daysAgo(n: number) {
@@ -62,6 +63,7 @@ export function Alerts() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Unauthorized Access Attempt"], () => void load());
 
   const d = data && !isError(data) ? data : null;
   const types = Object.entries(d?.by_type ?? {}).sort((a, b) => b[1] - a[1]);

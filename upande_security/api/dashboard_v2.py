@@ -26,13 +26,15 @@ held to exactly the same off-shift rule as ``...security_api.check_in_visitor``.
 """
 
 import frappe
+
+from upande_security.utils.live import live_update
 from frappe import _
 
 from upande_security.api import security_api, visit_review
 from upande_security.api.feature_flags import is_feature_enabled
 from upande_security.api.terms import _relabel, get_terms
 from upande_security.api.gate_movement import get_farm_gates, may_check_in_out
-from upande_security.utils.visitor_types import VISITOR_TYPES
+from upande_security.utils.visitor_types import VISITOR_TYPES, other_visit_types
 
 DOCTYPE = "Appointment"
 
@@ -60,11 +62,12 @@ GATE_FEATURES = (
 	"feature_contractor_checkin", "feature_gate_dispatch", "feature_gate_receiving",
 	"feature_vehicle_gate_tracking", "feature_staff_checkin", "feature_carried_items",
 	"feature_supplier_badges", "feature_watchlist", "feature_checkpoint_scanning", "feature_vehicle_stickers",
+	"feature_occurrence_book",
 )
 
 FIELDS = [
 	"name", "customer_name", "customer_phone_number", "customer_organization", "custom_id_number",
-	"custom_visitor_type", "custom_meet_with", "custom_meet_with_name", "custom_visit_purpose",
+	"custom_visitor_type", "custom_other_visit_type", "custom_customer", "custom_meet_with", "custom_meet_with_name", "custom_visit_purpose",
 	"custom_company", "custom_farmunit", "scheduled_time", "workflow_state",
 	"custom_check_in_time", "custom_check_out_time", "custom_entry_gate", "custom_exit_gate",
 	"custom_mode_of_transport", "custom_vehicles_number_plate", "custom_number_of_passengers",
@@ -86,10 +89,12 @@ def bootstrap():
 		"companies": companies,
 		"farms": farms,
 		"can_check_in_out": may_check_in_out(),
+		"can_book_visit": frappe.has_permission(DOCTYPE, "create"),
 		"can_review": bool(roles & {"Visit Approver", "System Manager"})
 		or bool(frappe.db.get_value("Employee", {"user_id": frappe.session.user}, "name")),
 		"approval_workflow": _approval_on(),
 		"visitor_types": list(VISITOR_TYPES),
+		"other_visit_types": other_visit_types(),
 		# Which gate operations are switched on here (Security Ops Settings).
 		"features": {k: is_feature_enabled(k) for k in GATE_FEATURES},
 		# The watchlist is covert: its page is not even listed for anyone else.
@@ -233,6 +238,7 @@ def _keep_scope(name, before):
 	}
 	if restore:
 		frappe.db.set_value(DOCTYPE, name, restore, update_modified=False)
+		live_update(DOCTYPE, name)
 		frappe.db.commit()
 
 
@@ -271,6 +277,7 @@ def check_out_visitor(name=None, exit_gate=None):
 		# "Visitor Checked In"; visitor checkout moves it, so this does too.
 		if isinstance(result, dict) and not result.get("error"):
 			frappe.db.set_value(DOCTYPE, name, "workflow_state", "Visitor Checked Out", update_modified=False)
+			live_update(DOCTYPE, name)
 			frappe.db.commit()
 	else:
 		result = security_api.check_out_visitor(name=name)
@@ -283,19 +290,21 @@ def check_out_visitor(name=None, exit_gate=None):
 			"custom_exit_gate": exit_gate,
 			"custom_gate_mismatch": 1 if entry and entry != exit_gate else 0,
 		}, update_modified=False)
+		live_update(DOCTYPE, name)
 		frappe.db.commit()
 	return {"ok": True, "name": name}
 
 
 @frappe.whitelist(methods=["POST"])
 def create_walk_in(customer_name=None, phone=None, host=None, id_number=None, email=None, purpose=None,
-		organization=None, transport=None, plate=None, colour=None, passengers=None, company=None, farm=None):
+		organization=None, transport=None, plate=None, colour=None, passengers=None, company=None, farm=None,
+		visitor_type=None, other_visit_type=None):
 	"""security_api.create_walk_in; a farm or company picked on the dashboard
 	replaces the one stamped from the caller's post."""
 	result = security_api.create_walk_in(
 		customer_name=customer_name, id_number=id_number, phone=phone, email=email, host=host,
 		purpose=purpose, organization=organization, transport=transport, plate=plate, colour=colour,
-		passengers=passengers,
+		passengers=passengers, visitor_type=visitor_type, other_visit_type=other_visit_type,
 	)
 	if not isinstance(result, dict) or result.get("error") or not result.get("name"):
 		return result if isinstance(result, dict) else {"error": _("The walk-in was not created.")}
@@ -335,7 +344,7 @@ GATE_LOGS = {
 		"doctype": "Gate Vehicle Verification",
 		"date": "creation",
 		"farm": None,  # a leg has two farms; filtered on either below
-		"fields": ["name", "vehicle_no", "asset", "task_description", "from_farm", "to_farm",
+		"fields": ["name", "vehicle_no", "asset", "task_description", "destination", "from_farm", "to_farm",
 			"gate_exit_time", "exit_gate", "gate_exit_status", "gate_exit_verified_by",
 			"gate_entry_time", "entry_gate", "gate_entry_status", "gate_entry_verified_by", "remarks"],
 		"search": ["vehicle_no", "asset", "task_description"],
@@ -1260,6 +1269,53 @@ def set_sticker_status(name, status):
 	return {"ok": True, "name": doc.name, "status": doc.status}
 
 
+def _plate_norm(plate):
+	return "".join(ch for ch in (plate or "").upper() if ch.isalnum())
+
+
+@frappe.whitelist(methods=["POST"])
+def create_sticker(employee, vehicle_type, plate_number, color=None):
+	"""Issue a sticker straight to a staff member, without a request: the next
+	sticker number for the employee's company, Active at once (the QR is made
+	by the after_insert hook)."""
+	if not is_feature_enabled("feature_vehicle_stickers"):
+		return {"error": _("Vehicle stickers are not switched on.")}
+	if not frappe.has_permission(STICKER, "create"):
+		frappe.throw(_("You do not have permission to issue vehicle stickers."), frappe.PermissionError)
+	plate = " ".join((plate_number or "").upper().split())
+	if not employee or not plate:
+		return {"error": _("Choose the staff member and type the plate number.")}
+	if vehicle_type not in ("Vehicle", "Motorcycle"):
+		return {"error": _("Vehicle type must be Vehicle or Motorcycle.")}
+	emp = frappe.db.get_value("Employee", employee, ["name", "employee_name", "company", "status"], as_dict=True)
+	if not emp:
+		return {"error": _("Employee {0} not found.").format(employee)}
+	if emp.status != "Active":
+		return {"error": _("{0} is not an active employee.").format(emp.employee_name)}
+	if not emp.company:
+		return {"error": _("{0} has no company set.").format(emp.employee_name)}
+	key = _plate_norm(plate)
+	for s in frappe.get_all(STICKER, {"status": ["in", ["Active", "Suspended"]]}, ["name", "plate_number", "employee"]):
+		if _plate_norm(s.plate_number) == key:
+			return {"error": _("Plate {0} already has sticker {1}. Mark that one lost first.").format(plate, s.name)}
+	for _try in range(3):
+		last = frappe.db.sql("SELECT MAX(sticker_number) FROM `tabStaff Vehicle Sticker` WHERE company=%s", emp.company)
+		doc = frappe.new_doc(STICKER)
+		doc.update({"company": emp.company, "sticker_number": frappe.utils.cint(last and last[0][0]) + 1,
+			"employee": emp.name, "vehicle_type": vehicle_type, "plate_number": plate,
+			"color": (color or "").strip() or None, "status": "Active"})
+		try:
+			doc.insert()
+			break
+		except frappe.DuplicateEntryError:
+			frappe.db.rollback()
+	else:
+		return {"error": _("Could not get a free sticker number, try again.")}
+	frappe.db.commit()
+	return {"ok": True, "name": doc.name, "sticker_number": doc.sticker_number, "company": doc.company,
+		"employee_name": emp.employee_name}
+
+
 # --- shared paging helper ----------------------------------------------------------
 
 def _page(doctype, filters, fields, order_by, start=0, page_length=50, or_filters=None):
@@ -1595,3 +1651,181 @@ def save_settings(values, modified=None):
 	doc.save()
 	frappe.db.commit()
 	return {"ok": True, "modified": str(doc.modified), "terms": get_terms()}
+
+
+# --- overview -------------------------------------------------------------------
+# The landing page: the day at a glance across gate, security and shifts, for
+# the scope picked. Each card links to the page with the detail. Every section
+# is computed on its own and a failure leaves that section out (logged) rather
+# than the whole overview.
+
+
+def _scope_farms(company=None, farm=None):
+	"""Farms in scope, or None for no restriction."""
+	if farm:
+		return [farm]
+	if company and frappe.get_meta("Farm").has_field("company"):
+		return frappe.get_all("Farm", filters={"company": company}, pluck="name") or ["__none__"]
+	return None
+
+
+def _card(label, value, href, hint=None, tone=None):
+	return {"label": label, "value": value, "href": href, "hint": hint, "tone": tone}
+
+
+def _today_between(field, day):
+	return [field, "between", [f"{day} 00:00:00", f"{day} 23:59:59"]]
+
+
+def _count(doctype, filters):
+	return len(frappe.get_list(doctype, filters=filters, pluck="name", limit_page_length=0))
+
+
+@frappe.whitelist()
+def overview(company=None, farm=None, date=None):
+	"""The day's figures for every area of the dashboard, scoped like the
+	other boards (company / farm, and the user's own permissions)."""
+	day = str(frappe.utils.getdate(date or frappe.utils.nowdate()))
+	farms = _scope_farms(company, farm)
+	sections = []
+
+	def section(key, title, build):
+		try:
+			cards = [c for c in build() if c]
+			if cards:
+				sections.append({"key": key, "title": title, "cards": cards})
+		except Exception:
+			frappe.log_error(title=f"Dashboard overview: {key}")
+
+	def farm_filter(filters, field="farm"):
+		if farms is not None:
+			filters.append([field, "in", farms])
+		return filters
+
+	def visitors():
+		c = visitor_board("on_site", from_date=day, to_date=day, company=company, farm=farm, page_length=1)["counts"]
+		return [
+			_card("Awaiting approval", c.get("review", 0), "#/visitors", "Visits waiting for the host", "warning" if c.get("review") else None),
+			_card("Expected today", c.get("expected", 0), "#/visitors", "Booked, not yet arrived"),
+			_card("On site now", c.get("on_site", 0), "#/visitors", "Visitors checked in", "accent"),
+			_card("Left today", c.get("left", 0), "#/visitors", "Checked out"),
+		]
+
+	def staff_and_vehicles():
+		inside = _count("Gate Movement", farm_filter([["movement_date", "=", day], ["time_in", "is", "set"], ["time_out", "is", "not set"]]))
+		moves = _count("Gate Movement", farm_filter([["movement_date", "=", day]]))
+		cards = [
+			_card("Staff inside", inside, "#/staff", f"{moves} gate movements today"),
+		]
+		gvv = frappe.get_meta("Gate Vehicle Verification")
+		out = _count("Gate Vehicle Verification", farm_filter([["gate_exit_time", "is", "set"], ["gate_entry_time", "is", "not set"],
+			["gate_exit_time", ">=", frappe.utils.add_days(day, -7)]], "from_farm"))
+		left = _count("Gate Vehicle Verification", farm_filter([_today_between("gate_exit_time", day)], "from_farm"))
+		cards.append(_card("Vehicles out", out, "#/vehicles", f"{left} left today; out within the last week, not back"))
+		if gvv.has_field("goods_status"):
+			short = _count("Gate Vehicle Verification", farm_filter([["goods_status", "=", "Short"],
+				["gate_entry_time", ">=", frappe.utils.add_days(day, -7)]], "to_farm"))
+			cards.append(_card("Came back short", short, "#/vehicles", "Goods not returned, last 7 days", "critical" if short else None))
+		disp = _count("Gate Dispatch Verification", farm_filter([_today_between("creation", day)]))
+		disp_rej = _count("Gate Dispatch Verification", farm_filter([_today_between("creation", day), ["gate_verification_status", "=", "Rejected"]]))
+		cards.append(_card("Dispatch checks", disp, "#/dispatch", f"{disp_rej} rejected" if disp_rej else "Today", "warning" if disp_rej else None))
+		rec = _count("Gate Receiving Verification", farm_filter([_today_between("creation", day)]))
+		rec_rej = _count("Gate Receiving Verification", farm_filter([_today_between("creation", day), ["gate_verification_status", "=", "Rejected"]]))
+		cards.append(_card("Deliveries received", rec, "#/receiving", f"{rec_rej} turned away" if rec_rej else "Today", "warning" if rec_rej else None))
+		return cards
+
+	def security():
+		k = incident_board(from_date=frappe.utils.add_days(day, -29), to_date=day, company=company, farm=farm)["kpis"]
+		today_inc = incident_board(from_date=day, to_date=day, company=company, farm=farm)["kpis"]["total"]
+		alerts = _count("Unauthorized Access Attempt", farm_filter([_today_between("attempt_time", day)]))
+		p = patrol_board(from_date=day, to_date=day, company=company, farm=farm, page_length=1)["kpis"]
+		return [
+			_card("Open incidents", k.get("active", 0), "#/incidents", f"{today_inc} reported today",
+				"critical" if k.get("critical_open") else ("warning" if k.get("active") else None)),
+			_card("Critical, open", k.get("critical_open", 0), "#/incidents", "Last 30 days", "critical" if k.get("critical_open") else None),
+			_card("Access alerts", alerts, "#/alerts", "Raised today", "warning" if alerts else None),
+			_card("Patrols today", p.get("patrols", 0), "#/patrols", f"{p.get('guards', 0)} guards · {p.get('active', 0)} on patrol now"),
+		]
+
+	def shifts():
+		from upande_security.api.security_dashboard import _fetch_shifts_tab
+
+		d = frappe.utils.getdate(day)
+		data = _fetch_shifts_tab(d, d, farm=farm, company=company)
+		rows = [r for r in data.get("rows") or [] if r.get("status") != "Cancelled" and r.get("guard_type") == "External Guard"]
+		now = frappe.utils.now_datetime()
+		started = [r for r in rows if r.get("start_date") and frappe.utils.get_datetime(r["start_date"]) <= now]
+		present = [r for r in started if (r.get("biometric") or {}).get("result") in ("On time", "Late", "No clock-in") or r.get("checked_in")]
+		late = [r for r in started if (r.get("biometric") or {}).get("result") == "Late"]
+		missing = len(started) - len(present)
+		off = data.get("off_days") or []
+		return [
+			_card("Guards on shift", f"{len(present)} / {len(started)}", "#/shifts", f"{len(rows)} shifts rostered today", "good" if started and not missing else None),
+			_card("Not checked in", missing, "#/shifts", "Shifts started, no clock-in", "critical" if missing else None),
+			_card("Came late", len(late), "#/shifts", "Outsourced guards, today", "warning" if late else None),
+			_card("Off · no cover", f"{len(off)} · {sum(1 for o in off if not o.get('covered_by'))}", "#/schedule", "Days off today"),
+		]
+
+	def handovers():
+		if not frappe.db.exists("DocType", "Shift Handover"):
+			return []
+		f = farm_filter([["handed_over_at", ">=", frappe.utils.add_days(day, -1)]])
+		pending = _count("Shift Handover", f + [["status", "=", "Pending"]])
+		disputed = _count("Shift Handover", f + [["status", "=", "Disputed"]])
+		accepted = _count("Shift Handover", f + [["status", "=", "Accepted"]])
+		return [
+			_card("Handovers accepted", accepted, None, "Since yesterday", "good" if accepted else None),
+			_card("Waiting to be taken", pending, None, "Handed over, not accepted yet", "warning" if pending else None),
+			_card("Disputed", disputed, None, "Items missing or issues raised", "critical" if disputed else None),
+		]
+
+	section("gate", "Gate operations", visitors)
+	section("movement", "Movement & goods", staff_and_vehicles)
+	section("security", "Security", security)
+	section("shifts", "Guards & shifts", shifts)
+	section("handover", "Shift handover", handovers)
+	return {"date": day, "sections": sections}
+
+
+# --- printing several at once ------------------------------------------------------
+
+PRINTABLE = {
+	"Staff Vehicle Sticker": "Staff Vehicle Sticker Card",
+	"Gate Badge": "Gate Badge Card",
+	"Security Checkpoint": "Checkpoint QR Label",
+}
+PRINT_MAX = 200
+
+
+@frappe.whitelist()
+def print_many(doctype, names):
+	"""One print page for several stickers, badges or checkpoint labels: each
+	one rendered by its own print format (as if printed alone), one per page,
+	and the browser's print dialog opens. Opened in a new tab by the
+	dashboard's "Print selected"."""
+	from werkzeug.wrappers import Response
+	from frappe.www.printview import get_html_and_style, trigger_print_script
+
+	print_format = PRINTABLE.get(doctype)
+	if not print_format:
+		frappe.throw(_("{0} cannot be printed from here.").format(doctype))
+	names = [n for n in (frappe.parse_json(names) if isinstance(names, str) and names.startswith("[") else (names or "").split(",")) if n]
+	if not names:
+		frappe.throw(_("Choose at least one to print."))
+	if len(names) > PRINT_MAX:
+		frappe.throw(_("Print at most {0} at a time.").format(PRINT_MAX))
+	bodies, style = [], ""
+	for name in names:
+		out = get_html_and_style(doctype, name, print_format=print_format, no_letterhead=1)
+		style = style or (out.get("style") or "")
+		bodies.append('<div class="sd-print-item">%s</div>' % (out.get("html") or ""))
+	html = frappe.render_template("www/printview.html", {
+		"title": _("{0} × {1}").format(len(names), _(doctype)),
+		"body": "\n".join(bodies),
+		"print_style": style + "\n.sd-print-item{page-break-after:always;break-after:page}"
+			"\n.sd-print-item:last-child{page-break-after:auto;break-after:auto}",
+		"no_action_banner": 1,
+		"lang": frappe.local.lang or "en",
+		"layout_direction": "ltr",
+	}) + trigger_print_script
+	return Response(html, content_type="text/html; charset=utf-8")

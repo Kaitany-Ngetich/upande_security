@@ -7,9 +7,11 @@ export interface Boot {
   companies: string[];
   farms: { name: string; company: string | null }[];
   can_check_in_out: boolean;
+  can_book_visit?: boolean;
   can_review: boolean;
   approval_workflow: boolean;
   visitor_types: string[];
+  other_visit_types?: string[];
   /** Gate operations switched on in Security Ops Settings (feature_* -> on). */
   features: Record<string, boolean>;
   /** Security Head / System Manager: the covert watchlist and checkpoint setup. */

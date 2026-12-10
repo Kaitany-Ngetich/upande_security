@@ -149,6 +149,26 @@
    "read_only": 1
   },
   {
+   "fieldname": "reviewed_by",
+   "fieldtype": "Link",
+   "options": "User",
+   "label": "Reviewed By",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reviewed_at",
+   "fieldtype": "Datetime",
+   "label": "Reviewed At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "review_note",
+   "fieldtype": "Small Text",
+   "label": "Review Note",
+   "read_only": 1,
+   "description": "How a Security Head settled a disputed handover."
+  },
+  {
    "fieldname": "col_3",
    "fieldtype": "Column Break"
   },
@@ -222,6 +242,9 @@
   "notes",
   "summary",
   "response_note",
+  "reviewed_by",
+  "reviewed_at",
+  "review_note",
   "col_3",
   "shift_start",
   "shift_end",

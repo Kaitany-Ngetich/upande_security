@@ -92,6 +92,7 @@ jinja = {
 		"upande_security.api.badge_branding.get_badge_branding",
 		# The "Visitor at Reception" Notification's whole body.
 		"upande_security.api.email_branding.visitor_email",
+		"upande_security.api.email_branding.visitor_alert_subject",
 	],
 }
 
@@ -269,12 +270,16 @@ doc_events = {
 	},
 	"Incident Report": {
 		"before_insert": "upande_security.api.scoping.stamp_incident_report_farm",
+		# Writes the Occurrence Book entry for it (api/occurrence_book.py).
+		"after_insert": "upande_security.api.occurrence_book.on_incident_insert",
 		# Logs watched people named on it, and closes watchlist entries whose
 		# incident is Resolved/Closed.
 		"on_update": [
 			"upande_security.api.watchlist.on_doc_event",
 			# Tells the people picked under Notify, once each (api/incident_notify.py).
 			"upande_security.api.incident_notify.notify_people",
+			# Resolved / Closed goes in the Occurrence Book too.
+			"upande_security.api.occurrence_book.on_incident_update",
 		],
 	},
 	# Covert watchlist (api/watchlist.py): log a watched person's gate
@@ -398,7 +403,6 @@ scheduler_events = {
 doctype_js = {
 	"Appointment": "public/js/appointment.js",
 	"Delivery Note": "public/js/delivery_note.js",
-	"Staff Vehicle Sticker Request": "public/js/staff_vehicle_sticker_request.js",
 }
 
 # Overriding Methods
@@ -532,10 +536,6 @@ override_whitelisted_methods = {
 	"scan_asset": "upande_security.api.security_api.scan_asset",
 	"report_asset_missing": "upande_security.api.security_api.report_asset_missing",
 	# -- SECTION 10  vehicle stickers
-	"submit_staff_sticker_request": "upande_security.api.security_api.submit_staff_sticker_request",
-	"list_sticker_requests": "upande_security.api.security_api.list_sticker_requests",
-	"reject_staff_sticker_request": "upande_security.api.security_api.reject_staff_sticker_request",
-	"approve_staff_sticker_request": "upande_security.api.security_api.approve_staff_sticker_request",
 	"search_staff_vehicle_sticker": "upande_security.api.security_api.search_staff_vehicle_sticker",
 	# -- SECTION 11  dashboards & reports
 	"security_analytics_summary": "upande_security.api.security_api.security_analytics_summary",
@@ -632,7 +632,7 @@ fixtures = [
     {
         "dt": "Web Page",
         "filters": [
-            ["route", "in", ["security-dashboard", "patrol-map", "patrol-playback", "visitor-received", "supplier-badge", "request-sticker", "shift-schedule"]],
+            ["route", "in", ["security-dashboard", "patrol-map", "patrol-playback", "visitor-received", "supplier-badge", "shift-schedule"]],
         ],
     },
     {
@@ -766,7 +766,7 @@ fixtures = [
         # hit before.
         "dt": "DocType",
         "filters": [
-            ["name", "in", ["Security Asset", "Staff Vehicle Sticker", "Staff Vehicle Sticker Request"]],
+            ["name", "in", ["Security Asset", "Staff Vehicle Sticker"]],
         ],
     },
     {

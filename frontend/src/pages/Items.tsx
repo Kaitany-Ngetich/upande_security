@@ -22,6 +22,7 @@ import { useScope } from "@/lib/scope";
 import { useDebounced } from "@/lib/use-debounced";
 import { cn, todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 const PAGE = 50;
 function daysAgo(n: number) {
@@ -64,6 +65,7 @@ export function Items() {
   useEffect(() => {
     void load();
   }, [load]);
+  useLive(["Registered Personal Item"], () => void load());
 
   const d = data && !isError(data) ? data : null;
   const c = d?.counts;

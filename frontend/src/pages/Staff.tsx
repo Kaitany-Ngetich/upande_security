@@ -25,6 +25,7 @@ import { useGatePost } from "@/lib/gate-post";
 import { useScope, useTerms } from "@/lib/scope";
 import { todayISO } from "@/lib/utils";
 import { when } from "@/lib/when";
+import { useLive } from "@/lib/realtime";
 
 /** Staff (and badge-holding contractors) through the gate. */
 export function Staff() {
@@ -46,8 +47,8 @@ export function Staff() {
     setInside(r.staff ?? []);
   }, [post.farm, toast]);
 
-  const loadMoves = useCallback(async () => {
-    setMoves(null);
+  const loadMoves = useCallback(async (quiet = false) => {
+    if (!quiet) setMoves(null);
     const r = await staffMoves({ checking_farm: post.farm || undefined, from_date: range.from, to_date: range.to });
     if (isError(r)) return void toast(r.error, "error");
     setMoves(r.staff ?? []);
@@ -60,6 +61,10 @@ export function Staff() {
   useEffect(() => {
     if (on) void loadMoves();
   }, [loadMoves, on]);
+  useLive(on ? ["Attendance", "Gate Movement"] : [], () => {
+    void loadInside();
+    void loadMoves(true);
+  });
 
   // The movement log comes back for the date range; scope and search narrow it here.
   const shown = useMemo(() => {

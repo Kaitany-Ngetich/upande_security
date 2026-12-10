@@ -15,6 +15,7 @@
   "to_farm",
   "source_status",
   "section_break_trip",
+  "destination",
   "driver",
   "driver_name",
   "column_break_trip",
@@ -250,10 +251,18 @@
    "fieldtype": "Small Text",
    "label": "Goods Note",
    "read_only": 1
+  },
+  {
+   "fieldname": "destination",
+   "fieldtype": "Data",
+   "label": "Destination",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Where the vehicle said it was going, keyed in at the gate on the way out."
   }
  ],
  "links": [],
- "modified": "2026-12-08 16:00:00.000000",
+ "modified": "2026-12-09 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Gate Vehicle Verification",

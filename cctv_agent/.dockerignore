@@ -1,0 +1,6 @@
+deploy/
+**/secrets/
+**/__pycache__/
+*.egg-info/
+tests/
+.venv/

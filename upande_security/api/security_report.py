@@ -631,7 +631,7 @@ def _vehicles(start, end, farm=None, company=None):
 	trips = is_feature_enabled("feature_vehicle_trip_details")
 	has = lambda col: trips and frappe.db.has_column("Gate Vehicle Verification", col)
 	trip = ", ".join(f"v.{c}" if has(c) else f"NULL AS {c}"
-		for c in ("driver_name", "exit_mileage", "entry_mileage", "distance_km"))
+		for c in ("driver_name", "exit_mileage", "entry_mileage", "distance_km", "destination"))
 	rows = frappe.db.sql(
 		f"""
 		SELECT v.vehicle_no, v.from_farm, v.to_farm, v.task_description, v.gate_exit_time, v.gate_exit_status,
@@ -656,9 +656,11 @@ def _vehicles(start, end, farm=None, company=None):
 		] + ([("Distance", f"{sum(r.distance_km or 0 for r in rows):,.0f} km", None)] if trips else []),
 		"tables": [{
 			"title": "Vehicle movements",
-			"columns": [("Vehicle", "left")] + ([("Driver", "left")] if trips else []) + [("Task", "left"), ("Out", "left"),
+			"columns": [("Vehicle", "left")] + ([("Driver", "left")] if trips else []) + [("Task", "left")]
+				+ ([("To", "left")] if trips else []) + [("Out", "left"),
 				("Back", "left")] + ([("Km", "right")] if trips else []) + [("Status", "left")],
-			"rows": [[r.vehicle_no or ""] + ([r.driver_name or ""] if trips else []) + [(r.task_description or "")[:60],
+			"rows": [[r.vehicle_no or ""] + ([r.driver_name or ""] if trips else []) + [(r.task_description or "")[:60]]
+				+ ([(r.destination or "")[:40]] if trips else []) + [
 				_hhmm(r.gate_exit_time), _hhmm(r.gate_entry_time) or ("still out" if r.gate_exit_time else "")]
 				+ ([_trip_km(r)] if trips else []) + ["Rejected" if r in rejected else "Verified"] for r in rows][:LIST_LIMIT],
 			"more": max(0, len(rows) - LIST_LIMIT),
