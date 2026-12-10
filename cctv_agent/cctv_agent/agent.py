@@ -28,6 +28,35 @@ from cctv_agent.gateway import AuthServer, PathSync
 log = logging.getLogger("cctv_agent")
 
 
+_win_times = None
+
+
+def _cpu_percent():
+	"""Machine CPU use for the heartbeat: load average on Linux/macOS; on
+	Windows (no getloadavg) busy time since the previous heartbeat, from
+	GetSystemTimes. 0 when neither is available - never fails the heartbeat."""
+	global _win_times
+	if hasattr(os, "getloadavg"):
+		return os.getloadavg()[0] / (os.cpu_count() or 1) * 100
+	try:
+		import ctypes
+		from ctypes import wintypes
+
+		idle, kernel, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+		if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+			return 0.0
+		val = lambda f: (f.dwHighDateTime << 32) | f.dwLowDateTime  # noqa: E731
+		now = (val(idle), val(kernel), val(user))
+		prev, _win_times = _win_times, now
+		if not prev:
+			return 0.0
+		d_idle, d_kernel, d_user = (now[i] - prev[i] for i in range(3))
+		total = d_kernel + d_user  # kernel time includes idle time
+		return max(0.0, (total - d_idle) / total * 100) if total else 0.0
+	except Exception:
+		return 0.0
+
+
 class Agent:
 	def __init__(self, cfg):
 		self.cfg = cfg
@@ -38,6 +67,7 @@ class Agent:
 		self.event_tasks = []
 		self.server_health = {}
 		self.paths = PathSync(cfg.mediamtx_api, cfg.transcode_h265, cfg.rtsp_port)
+		self.paths_ok = None
 		self.tz = zoneinfo.ZoneInfo(cfg.site_timezone)
 		self.engine = None
 		try:
@@ -78,13 +108,22 @@ class Agent:
 			cams = [c for c in site.get("cameras", []) if c.get("server") == name]
 			if cams:
 				self.event_tasks.append(asyncio.create_task(self.event_loop(adapter, cams), name=f"events:{name}"))
-		try:
-			n = await self.paths.apply(await self.paths.desired(site.get("cameras", []), self.adapters))
-			log.info("MediaMTX: %s live paths", n)
-		except Exception as e:
-			log.warning("MediaMTX path sync failed: %s", e)
+		await self.sync_paths()
 		if self.engine:
 			await self.engine.apply(site)
+
+	async def sync_paths(self):
+		"""Push the live paths to MediaMTX. Retried on every config poll until it
+		works, so MediaMTX started (or restarted) after the agent still gets them."""
+		try:
+			n = await self.paths.apply(await self.paths.desired((self.site or {}).get("cameras", []), self.adapters))
+			if not self.paths_ok:
+				log.info("MediaMTX: %s live paths", n)
+			self.paths_ok = True
+		except Exception as e:
+			if self.paths_ok is not False:
+				log.warning("MediaMTX path sync failed (retrying each minute): %s", e)
+			self.paths_ok = False
 
 	async def config_loop(self):
 		attempt = 0
@@ -97,6 +136,8 @@ class Agent:
 					log.info("site config v%s", site.get("config_version"))
 					self._save_cache(site)
 					await self.apply_site(site)
+				elif not self.paths_ok:
+					await self.sync_paths()
 				attempt = 0
 				await asyncio.sleep(self.cfg.config_poll_seconds)
 			except AuthError as e:
@@ -178,7 +219,7 @@ class Agent:
 				up = {n for n, h in self.server_health.items() if h.get("status") == "Online"}
 				cameras = [{"camera": c["name"], "state": "online" if c.get("server") in up else "offline"}
 					for c in (self.site or {}).get("cameras", [])]
-				load = os.getloadavg()[0] / (os.cpu_count() or 1) * 100
+				load = _cpu_percent()
 				await self.erp.heartbeat(version=__version__, queue_depth=self.buffer.depth(), cpu=round(min(load, 100), 1),
 					cameras=cameras, servers=servers)
 			except Exception as e:

@@ -1,0 +1,40 @@
+# MediaMTX for an agent running on a cloud VPS, reaching the site's recorders
+# through WireGuard. Same as ../../mediamtx.yml except: viewer ports listen on
+# 127.0.0.1 only (nginx serves them over HTTPS), and WebRTC media goes over a
+# fixed port on the VPS's public address.
+
+logLevel: info
+
+authMethod: http
+authHTTPAddress: http://127.0.0.1:8765/auth
+authHTTPExclude: []
+
+api: yes
+apiAddress: 127.0.0.1:9997
+
+rtsp: yes
+rtspAddress: 127.0.0.1:8554
+rtspTransports: [tcp]
+
+webrtc: yes
+webrtcAddress: 127.0.0.1:8889
+webrtcLocalUDPAddress: :8189
+webrtcLocalTCPAddress: :8189
+webrtcIPsFromInterfaces: no
+webrtcAdditionalHosts: [__PUBLIC_IP__]
+
+hls: yes
+hlsAddress: 127.0.0.1:8888
+hlsVariant: lowLatency
+
+# Nothing is recorded here (MediaMTX's default) - footage stays on the recorder.
+# Unused protocols off.
+rtmp: no
+srt: no
+
+paths:
+  "~^pb/":
+    runOnDemand: python -m cctv_agent.playback --config /config/agent.yml
+    runOnDemandRestart: no
+    runOnDemandStartTimeout: 20s
+    runOnDemandCloseAfter: 15s

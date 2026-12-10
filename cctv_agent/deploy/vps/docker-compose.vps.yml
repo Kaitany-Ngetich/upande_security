@@ -1,0 +1,35 @@
+# The site agent on a cloud VPS. Host networking, so the agent reaches the
+# recorders through wg0 and MediaMTX's API/auth stay on 127.0.0.1.
+# The analytics engine is left out (EXTRAS=""): this box only relays video.
+services:
+  agent:
+    build:
+      context: ../..
+      args:
+        EXTRAS: ""
+    image: upande/cctv-agent:0.1.0-lite
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./agent.yml:/config/agent.yml:ro
+      - ./secrets:/run/secrets:ro
+      - agent-data:/data
+    environment:
+      TZ: Africa/Nairobi
+
+  mediamtx:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.mediamtx
+    image: upande/cctv-mediamtx:0.1.0
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+      - ./agent.yml:/config/agent.yml:ro
+      - agent-data:/data:ro
+    environment:
+      TZ: Africa/Nairobi
+
+volumes:
+  agent-data:
