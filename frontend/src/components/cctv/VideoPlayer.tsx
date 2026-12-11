@@ -122,19 +122,27 @@ export function VideoPlayer({
           }, Math.max(30, (t.expires_in || 300) - 60) * 1000);
           const h = new Hls({
             // A recording plays from its start; live stays near the edge.
-            ...(recording ? { startPosition: 0 } : { lowLatencyMode: true, liveSyncDurationCount: 2 }),
+            // Live plays a few seconds behind the edge: on a slow farm uplink that
+            // buffer is what keeps the picture going instead of stalling.
+            ...(recording ? { startPosition: 0 } : { lowLatencyMode: false, liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 10 }),
+            manifestLoadingMaxRetry: 6,
+            levelLoadingMaxRetry: 6,
+            fragLoadingMaxRetry: 6,
             xhrSetup: (xhr, url) => xhr.open("GET", url.replace(/([?&]jwt=)[^&]*/, `$1${token}`), true),
           });
           hls = h;
           h.on(Hls.Events.ERROR, (_evt, data) => {
             if (!data.fatal) return;
-            // A dropped stream (gateway restart, network blip) reconnects by itself a few times.
-            if (retries.current < 3) {
+            // A media hiccup is repaired in place; anything else (gateway restart,
+            // network drop, slow uplink) reconnects by itself - it keeps trying,
+            // waiting a little longer each time, so a tile never stays closed.
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && retries.current < 2) {
               retries.current += 1;
-              setTimeout(() => !cancelled && setAttempt((n) => n + 1), 3000);
-            } else {
-              setState({ kind: "error", message: "Could not reach the camera gateway." });
+              return h.recoverMediaError();
             }
+            retries.current += 1;
+            setState({ kind: "connecting" });
+            setTimeout(() => !cancelled && setAttempt((n) => n + 1), Math.min(30, 3 * retries.current) * 1000);
           });
           h.on(Hls.Events.FRAG_LOADED, () => {
             retries.current = 0;
@@ -198,7 +206,7 @@ export function VideoPlayer({
       />
       {state.kind === "connecting" && (
         <div className="absolute inset-0 flex items-center justify-center gap-2 text-[12px] text-white/80">
-          <Loader2 className="h-4 w-4 animate-spin" /> Connecting…
+          <Loader2 className="h-4 w-4 animate-spin" /> {retries.current ? "Reconnecting…" : "Connecting…"}
         </div>
       )}
       {state.kind === "error" && (

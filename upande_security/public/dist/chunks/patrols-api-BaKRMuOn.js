@@ -1,0 +1,1 @@
+import{c as a}from"../security-v2-BszH2xRe.js";const o="upande_security.api.dashboard_v2",p=r=>a(`${o}.patrol_board`,r),s=r=>a(`${o}.patrol_reports`,r),e=r=>a(`${o}.review_patrol_report`,r),n=r=>a("upande_security.api.patrol_ranking.get_guard_ranking",r);export{s as a,n as g,p,e as r};

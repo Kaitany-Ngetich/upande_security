@@ -61,6 +61,13 @@ def main(argv=None):
 		sys.exit(f"{server.get('brand')} playback is not supported for {cam['name']}")
 	target = f"rtsp://127.0.0.1:{os.environ.get('RTSP_PORT', '8554')}/{path}"
 	cmd = ffmpeg_cmd(source, target, transcode=cfg.transcode_h265 and cam.get("codec") == "H.265")
+	if os.name == "nt":
+		# Windows has no real exec: os.execvp starts ffmpeg and returns at once,
+		# so MediaMTX would see this command end and drop the stream. Wait for
+		# ffmpeg instead and pass on its exit code.
+		import subprocess
+
+		sys.exit(subprocess.call(cmd))
 	os.execvp(cmd[0], cmd)
 
 

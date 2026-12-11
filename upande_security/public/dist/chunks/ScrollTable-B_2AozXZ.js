@@ -1,0 +1,1 @@
+import{j as r,e as t}from"../security-v2-BszH2xRe.js";function x({children:a,tall:s,className:o}){return r.jsx("div",{className:t("overflow-auto",s?"max-h-[min(68vh,620px)]":"max-h-[min(52vh,440px)]",o),children:a})}const e="sticky top-0 z-10 bg-[var(--sd-card)] shadow-[0_1px_0_0_var(--sd-line)]";export{x as S,e as a};

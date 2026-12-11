@@ -125,6 +125,15 @@ class Agent:
 				log.warning("MediaMTX path sync failed (retrying each minute): %s", e)
 			self.paths_ok = False
 
+	async def _paths_missing(self):
+		try:
+			if await self.paths.missing():
+				log.warning("MediaMTX lost its camera paths (restarted?) - adding them again")
+				return True
+		except Exception:
+			return True
+		return False
+
 	async def config_loop(self):
 		attempt = 0
 		if self.site:
@@ -136,7 +145,7 @@ class Agent:
 					log.info("site config v%s", site.get("config_version"))
 					self._save_cache(site)
 					await self.apply_site(site)
-				elif not self.paths_ok:
+				elif not self.paths_ok or await self._paths_missing():
 					await self.sync_paths()
 				attempt = 0
 				await asyncio.sleep(self.cfg.config_poll_seconds)
