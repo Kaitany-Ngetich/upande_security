@@ -127,4 +127,15 @@ class PathSync:
 		for name in existing:
 			if name.startswith("live/") and name not in desired:
 				await self.http.delete(f"{self.api}/v3/config/paths/delete/{name}")
+		self.applied = set(desired)
 		return len(desired)
+
+	async def missing(self):
+		"""True when MediaMTX lost paths we gave it - e.g. it was restarted, which
+		forgets every path added through its API."""
+		want = getattr(self, "applied", None)
+		if not want:
+			return False
+		r = await self.http.get(f"{self.api}/v3/config/paths/list", params={"itemsPerPage": 1000})
+		r.raise_for_status()
+		return bool(want - {p["name"] for p in r.json().get("items", [])})
