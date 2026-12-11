@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, Car, CheckCircle2, Clock, Eye, FileWarning, LogOut, MapPin, Search, ShieldOff, UserPlus, Video } from "lucide-react";
+import { Bell, BellOff, Car, CheckCircle2, Clock, Eye, FileWarning, History, LogOut, MapPin, Search, ShieldOff, UserPlus, Video } from "lucide-react";
 import { Card, TD, TH } from "@/components/Card";
 import { DateRangePicker, type DateRange } from "@/components/DateRangePicker";
 import { KpiCard } from "@/components/KpiCard";
@@ -60,6 +60,72 @@ const Empty = ({ cols, text }: { cols: number; text: string }) => (
 // ===================================================================== Live view
 
 const LAYOUTS = [1, 4, 9, 16] as const;
+const PLAYBACK_MINUTES = [5, 15, 30, 60] as const;
+
+/** Local "YYYY-MM-DD HH:mm:ss" - the site's time zone, as ERPNext reads it. */
+function localStamp(d: Date) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+/** Pick a date, start time and length, then play that stretch of the recorder's footage. */
+function PlaybackDialog({ camera, onClose }: { camera: api.Camera | null; onClose: () => void }) {
+  const earlier = () => {
+    const d = new Date(Date.now() - 15 * 60000);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
+  };
+  const [date, setDate] = useState(earlier().date);
+  const [time, setTime] = useState(earlier().time);
+  const [minutes, setMinutes] = useState<number>(15);
+  const [range, setRange] = useState<{ start: string; end: string } | null>(null);
+  useEffect(() => {
+    if (!camera) return;
+    const e = earlier();
+    setDate(e.date);
+    setTime(e.time);
+    setRange(null);
+  }, [camera]);
+  const start = new Date(`${date}T${time || "00:00"}:00`);
+  const end = new Date(start.getTime() + minutes * 60000);
+  const future = start.getTime() > Date.now();
+  const play = () => setRange({ start: localStamp(start), end: localStamp(end.getTime() > Date.now() ? new Date() : end) });
+  return (
+    <Dialog open={!!camera} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-5xl">
+        <DialogHeader>
+          <DialogTitle>Playback · {camera?.camera_name}</DialogTitle>
+          <DialogDescription>Footage from the site's recorder. Pick when to start and how much to play (up to an hour at a time).</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-wrap items-end gap-3 text-[13px]">
+          <label className="flex flex-col gap-1">
+            <span className="text-[var(--sd-muted)]">Date</span>
+            <Input type="date" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} className="w-40" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[var(--sd-muted)]">Start time</span>
+            <Input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="w-32" />
+          </label>
+          <div className="flex flex-col gap-1">
+            <span className="text-[var(--sd-muted)]">Length</span>
+            <PillTabs label="Length" value={String(minutes)} onChange={(v) => setMinutes(Number(v))} tabs={PLAYBACK_MINUTES.map((m) => ({ key: String(m), label: m === 60 ? "1 h" : `${m} min` }))} />
+          </div>
+          <Button onClick={play} disabled={!date || !time || future}><History /> Play</Button>
+          {future && <span className="text-[12px] text-[var(--sd-target)]">That time has not happened yet.</span>}
+        </div>
+        {camera && range && (
+          <VideoPlayer
+            key={`${camera.name}-${range.start}-${range.end}`}
+            recording
+            className="aspect-video"
+            label={`${camera.camera_name} · ${when(range.start)}`}
+            getTicket={() => api.rangePlayback(camera.name, range.start, range.end)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function CctvLive() {
   const toast = useToast();
@@ -68,6 +134,7 @@ export function CctvLive() {
   const [layout, setLayout] = useState<number>(4);
   const [page, setPage] = useState(0);
   const [big, setBig] = useState<api.Camera | null>(null);
+  const [pb, setPb] = useState<api.Camera | null>(null);
   const [search, setSearch] = useState("");
 
   const load = useCallback(async () => {
@@ -95,7 +162,7 @@ export function CctvLive() {
           <RefreshButton onClick={() => void load()} loading={!cams} label="Reload cameras" />
         </>
       }
-      description="Streams come straight from the site's recorder through its media gateway; nothing is recorded here. Grids use the low-bandwidth stream - open a camera for full quality."
+      description="Streams come straight from the site's recorder through its media gateway; nothing is recorded here. Grids use the low-bandwidth stream - open a camera for full quality. The camera icon saves a snapshot; Playback shows the recorder's footage for a time you pick."
     >
       {!cams ? <Card><div className="p-6 text-[13px] text-[var(--sd-muted)]">Loading cameras…</div></Card> : !shown.length ? (
         <Card><div className="p-6 text-[13px] text-[var(--sd-muted)]">No cameras you may view here.</div></Card>
@@ -110,9 +177,14 @@ export function CctvLive() {
                   label={`${c.camera_name}${c.zone ? ` · ${c.zone}` : ""}`}
                   getTicket={() => api.liveTicket(c.name, layout === 1 ? "main" : "sub")}
                   overlay={
-                    <button type="button" onClick={() => setBig(c)} className="absolute bottom-2 right-2 rounded-full bg-black/60 px-2.5 py-1 text-[11px] text-white opacity-0 transition group-hover:opacity-100">
-                      Open
-                    </button>
+                    <div className="absolute bottom-2 right-2 flex gap-1.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+                      <button type="button" onClick={() => setPb(c)} className="inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11px] text-white hover:bg-black/80">
+                        <History className="h-3 w-3" /> Playback
+                      </button>
+                      <button type="button" onClick={() => setBig(c)} className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] text-white hover:bg-black/80">
+                        Open
+                      </button>
+                    </div>
                   }
                 />
                 {c.status !== "Online" && <span className="absolute left-2 bottom-2 rounded bg-black/60 px-1.5 py-0.5 text-[11px] text-white"><StatusDot status={c.status} /></span>}
@@ -135,8 +207,14 @@ export function CctvLive() {
             <DialogDescription>{[big?.farm, big?.zone, big?.gate].filter(Boolean).join(" · ")}</DialogDescription>
           </DialogHeader>
           {big && <VideoPlayer className="aspect-video" label={big.camera_name} getTicket={() => api.liveTicket(big.name, "main")} />}
+          {big && (
+            <div className="flex justify-end">
+              <Button variant="outline" size="sm" onClick={() => { setPb(big); setBig(null); }}><History /> Playback</Button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
+      <PlaybackDialog camera={pb} onClose={() => setPb(null)} />
     </PageShell>
   );
 }
