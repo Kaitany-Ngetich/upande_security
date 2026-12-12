@@ -24,6 +24,7 @@ an address with no login never gets it.
 
 import csv
 import datetime
+import hashlib
 import io
 import re
 
@@ -986,13 +987,35 @@ def _daily_area(first, last, farm=None, company=None):
 	"""{farm: each day's patrolled hectares added up} - ground walked on
 	several days counts each day, as the farm is meant to be covered daily."""
 	total = {}
-	day = first
-	while day <= last:
-		for f in _ranking("custom", str(day), str(day), farm, company).get("farms") or []:
-			if f.get("covered_ha") is not None:
-				total[f["farm"]] = total.get(f["farm"], 0) + f["covered_ha"]
+	day = frappe.utils.getdate(first)
+	while day <= frappe.utils.getdate(last):
+		for f, ha in _day_area(day, farm, company).items():
+			total[f] = total.get(f, 0) + ha
 		day = frappe.utils.add_days(day, 1)
 	return {k: round(v, 2) for k, v in total.items()}
+
+
+DAY_AREA_TTL = 40 * 24 * 3600
+
+
+def _day_area(day, farm=None, company=None):
+	"""{farm: hectares patrolled} for one security day. A security day runs
+	06:00 to 06:00, so it is never a whole cached calendar day and costs a
+	full geometry pass; a finished day never changes, so it is worked out
+	once and kept (40 days) - each day's report then only adds the newest
+	day instead of recomputing the whole week for every subscriber group."""
+	day = frappe.utils.getdate(day)
+	finished = day < security_today()
+	key = f"upande_security:report_day_area:{day}:{farm or ''}:{company or ''}"
+	if finished:
+		cached = frappe.cache.get_value(key)
+		if cached is not None:
+			return cached
+	area = {f["farm"]: f["covered_ha"] for f in _ranking("custom", str(day), str(day), farm, company).get("farms") or []
+		if f.get("covered_ha") is not None}
+	if finished:
+		frappe.cache.set_value(key, area, expires_in_sec=DAY_AREA_TTL)
+	return area
 
 
 def _week_summary(last, farm=None, company=None):
@@ -1617,21 +1640,44 @@ def send_scheduled_reports():
 			due = _due_period(r, sec_today, now, j.half)
 			if due:
 				due_rows.setdefault(due, []).append(j)
+	# Each group is built and sent in its own long-queue job: one report can
+	# take minutes (a week of patrol geometry), and in this 15-minute cron's
+	# own job a few of them ran past the worker's 300 s limit - the job was
+	# killed, nothing was marked sent, and every run after failed the same
+	# way. The job id keeps a group from being queued again while it runs.
 	for due, members_due in due_rows.items():
 		first, last = due
 		for (farm, company, sections, half, doctypes), members in _group_rows(members_due).items():
-			try:
-				freq = {m.row.frequency.lower() for m in members}
-				kind = {"day": " day", "night": " night"}.get(half, "")
-				_send_group(first, last, farm, company, sections, members,
-					f"Your {' / '.join(sorted(freq))}{kind} security report.", half, doctypes)
-				for m in members:
-					frappe.db.set_value("Security Report Subscription", m.row.name, m.last_field, today,
-						update_modified=False)
-				frappe.db.commit()
-			except Exception:
-				frappe.db.rollback()
-				frappe.log_error(f"Security report for {_scope_label(farm, company)} failed")
+			freq = {m.row.frequency.lower() for m in members}
+			kind = {"day": " day", "night": " night"}.get(half, "")
+			key = "|".join([str(first), str(last), farm, company, ",".join(sections), half, ",".join(doctypes)])
+			frappe.enqueue("upande_security.api.security_report._send_scheduled_group", queue="long",
+				timeout=GROUP_TIMEOUT, job_id=f"security-report:{hashlib.sha1(key.encode()).hexdigest()[:16]}", deduplicate=True,
+				first=str(first), last=str(last), farm=farm, company=company, sections=list(sections), half=half,
+				doctypes=list(doctypes), members=[[m.row.name, m.last_field, m.row.email] for m in members],
+				note=f"Your {' / '.join(sorted(freq))}{kind} security report.", today=str(today))
+
+
+GROUP_TIMEOUT = 1500
+
+
+def _send_scheduled_group(first, last, farm, company, sections, half, doctypes, members, note, today):
+	"""One subscriber group's scheduled report (see send_scheduled_reports):
+	build, email, then mark each member's row sent for today."""
+	rows = [frappe._dict(row=frappe._dict(name=n, email=e), last_field=f) for n, f, e in members]
+	# Sent already (an earlier run of this job finished)? Then nothing to do.
+	if all(str(frappe.db.get_value("Security Report Subscription", m.row.name, m.last_field) or "") == today
+			for m in rows):
+		return
+	try:
+		_send_group(frappe.utils.getdate(first), frappe.utils.getdate(last), farm, company, tuple(sections), rows,
+			note, half, tuple(doctypes))
+		for m in rows:
+			frappe.db.set_value("Security Report Subscription", m.row.name, m.last_field, today, update_modified=False)
+		frappe.db.commit()
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error(f"Security report for {_scope_label(farm, company)} failed")
 
 
 @frappe.whitelist(methods=["POST"])
