@@ -95,7 +95,7 @@ def send_checkin_otp(appointment_name):
 		row = frappe.db.get_value(
 			"Appointment",
 			appointment_name,
-			["customer_phone_number", "custom_meet_with_company", "custom_visitor_otp"],
+			["customer_phone_number", "custom_visitor_otp", *PLACE_FIELDS],
 			as_dict=True,
 		)
 		if not row or row.custom_visitor_otp:
@@ -109,7 +109,7 @@ def send_checkin_otp(appointment_name):
 			"Appointment", appointment_name, "custom_visitor_otp", otp, update_modified=False
 		)
 
-		company = row.custom_meet_with_company or "us"
+		company = visit_place(row)
 		message = "Welcome to " + company + "! Your visit code is " + otp + "."
 		_send(number, message)
 	except Exception as e:
@@ -117,6 +117,22 @@ def send_checkin_otp(appointment_name):
 
 
 BOOKING_TEMPLATE = "Hello {visitor}, your visit to {company} on {date} is booked. Show this code at the gate: {code}"
+
+PLACE_FIELDS = ("custom_meet_with_company", "custom_company", "custom_farmunit", "custom_meet_with_farm")
+
+
+def visit_place(row):
+	"""The name a visitor's SMS says they are visiting. The farm's own
+	"Name on Emails" when the farm has a row of its own in Security Ops
+	Settings > company / farm branding (e.g. Lokitela -> "Lokitela
+	Orchards", rather than its company Kaitet Ltd.), else the company as
+	before. The farm is where the visit happens (its gate), else the host's."""
+	farm = row.get("custom_farmunit") or row.get("custom_meet_with_farm")
+	if farm:
+		for r in frappe.get_cached_doc("Security Ops Settings").get("badge_emergency_contacts") or []:
+			if r.farm == farm and (r.email_name or "").strip():
+				return r.email_name.strip()
+	return row.get("custom_meet_with_company") or row.get("custom_company") or "us"
 
 
 def on_appointment_insert(doc, method=None):
@@ -141,8 +157,8 @@ def send_booking_code(appointment_name, resend=False):
 		row = frappe.db.get_value(
 			"Appointment",
 			appointment_name,
-			["customer_name", "customer_phone_number", "custom_meet_with_company", "custom_visitor_otp",
-			 "scheduled_time", "workflow_state"],
+			["customer_name", "customer_phone_number", "custom_visitor_otp", "scheduled_time", "workflow_state",
+			 *PLACE_FIELDS],
 			as_dict=True,
 		)
 		if not row or (row.custom_visitor_otp and not resend):
@@ -166,7 +182,7 @@ def send_booking_code(appointment_name, resend=False):
 		when = frappe.utils.format_datetime(row.scheduled_time, "d MMM yyyy, HH:mm") if row.scheduled_time else "your booked day"
 		message = (
 			template.replace("{visitor}", row.customer_name or "")
-			.replace("{company}", row.custom_meet_with_company or "us")
+			.replace("{company}", visit_place(row))
 			.replace("{date}", when)
 			.replace("{code}", code)
 		)
@@ -184,7 +200,7 @@ def send_checkout_thankyou(appointment_name):
 		row = frappe.db.get_value(
 			"Appointment",
 			appointment_name,
-			["customer_phone_number", "custom_meet_with_company"],
+			["customer_phone_number", *PLACE_FIELDS],
 			as_dict=True,
 		)
 		if not row:
@@ -193,7 +209,7 @@ def send_checkout_thankyou(appointment_name):
 		if not number:
 			return
 
-		company = row.custom_meet_with_company or "us"
+		company = visit_place(row)
 		message = "Thanks for visiting " + company + ", welcome again!"
 		_send(number, message)
 	except Exception as e:
