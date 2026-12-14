@@ -14,6 +14,7 @@ export const VIEWS = [
   "visitors",
   "contractors",
   "dispatch",
+  "goods",
   "receiving",
   "vehicles",
   "staff",

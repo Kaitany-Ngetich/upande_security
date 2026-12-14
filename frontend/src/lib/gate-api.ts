@@ -6,7 +6,7 @@ type Post = { checking_farm?: string; gate?: string };
 
 // --- shared log ----------------------------------------------------------------------
 
-export type LogKind = "dispatch" | "receiving" | "vehicles";
+export type LogKind = "dispatch" | "receiving" | "vehicles" | "goods";
 export interface LogPage<T> {
   kind: LogKind;
   total: number;
@@ -156,3 +156,47 @@ export const crewFor = (appointment: string) => call<Crew>(`${API}.contractor_ba
 export const issueCrewBadges = (appointment: string) =>
   call<{ issued: { holder_name: string; badge_number: string }[]; still_needed: number }>(`${API}.contractor_badge.issue_badges_to_crew`, { appointment });
 export const returnBadge = (badge: string) => call<{ ok?: boolean }>(`${API}.contractor_badge.return_contractor_badge`, { badge });
+
+// --- farm transfers and purchase returns (api/gate_goods_movement.py) ------------------
+
+export type MovementType = "Farm Transfer" | "Purchase Return";
+export const TRANSPORT_MODES = ["Company Vehicle", "Supplier Vehicle", "Hired Vehicle", "Tractor", "Motorbike", "On Foot", "Courier", "Other"];
+export interface GoodsMatch {
+  movement_type: MovementType;
+  direction: "Exit" | "Arrival";
+  reference_doctype: string;
+  reference_name: string;
+  from_farm: string | null;
+  to_farm?: string | null;
+  source_status: string | null;
+  expected_items: ExpectedItem[];
+  vehicle_no: string | null;
+  driver_name: string | null;
+  items_summary: string | null;
+  dispatch_datetime?: string | null;
+  exit_record?: string;
+  left_at?: string;
+  left_gate?: string | null;
+  carried_by?: string | null;
+  left_vehicle?: string | null;
+}
+export interface GoodsLogRow {
+  name: string; movement_type: MovementType; direction: "Exit" | "Arrival"; reference_doctype: string; reference_name: string;
+  farm: string | null; to_farm: string | null; vehicle_no: string | null; driver_name: string | null;
+  carrier_id_number: string | null; carrier_phone: string | null; mode_of_transport: string | null;
+  gate_verification_status: string; gate_verified_by_name?: string; gate: string | null; gate_exit_time: string | null; remarks: string | null;
+}
+export interface InTransitRow {
+  name: string; reference_doctype: string; reference_name: string; farm: string; to_farm: string;
+  driver_name: string | null; vehicle_no: string | null; mode_of_transport: string | null; gate: string | null;
+  gate_exit_time: string; hours_in_transit: number | null; overdue: boolean;
+}
+export const searchGoods = (reference: string) =>
+  call<GoodsMatch>(`${API}.gate_goods_movement.search_goods_movement`, { reference });
+export const recordGoods = (args: Post & {
+  reference: string; gate_verification_status: "Verified" | "Rejected"; item_checks?: { row_id: string; actual_qty: number }[];
+  carried_by?: string; carrier_id_number?: string; carrier_phone?: string; mode_of_transport?: string; vehicle_no?: string; remarks?: string;
+}) => call<{ name: string; movement_type: MovementType; direction: string; shortfall_incident: string | null }>(
+  `${API}.gate_goods_movement.record_goods_movement`, args);
+export const inTransit = (farm?: string) =>
+  call<InTransitRow[]>(`${API}.gate_goods_movement.transfers_in_transit`, { farm });

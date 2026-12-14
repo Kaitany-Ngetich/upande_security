@@ -30,6 +30,13 @@
   "dispatch_col",
   "feature_gate_receiving",
   "dispatch_sources",
+  "goods_movement_section",
+  "feature_farm_transfers",
+  "transfer_overdue_hours",
+  "goods_movement_col",
+  "feature_purchase_returns",
+  "farm_transfer_sources",
+  "purchase_return_sources",
   "badges_section",
   "feature_vehicle_stickers",
   "feature_supplier_badges",
@@ -316,6 +323,51 @@
    "fieldtype": "Table",
    "label": "Dispatch Sources",
    "options": "Dispatch Source"
+  },
+  {
+   "fieldname": "goods_movement_section",
+   "fieldtype": "Section Break",
+   "label": "Farm Transfers & Purchase Returns",
+   "description": "Goods leaving for another farm (scanned out at its gate and in at the other farm's) and goods going back to a supplier (scanned out). Pick the document and the field the gate scans."
+  },
+  {
+   "fieldname": "feature_farm_transfers",
+   "fieldtype": "Check",
+   "label": "Farm Transfers at the Gate",
+   "default": "0",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "transfer_overdue_hours",
+   "fieldtype": "Int",
+   "label": "Transfer Overdue After (hours)",
+   "default": "24",
+   "description": "A transfer that left one farm and has not been scanned in at the other by then is reported to that farm's Security Heads."
+  },
+  {
+   "fieldname": "goods_movement_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "feature_purchase_returns",
+   "fieldtype": "Check",
+   "label": "Purchase Returns at the Gate",
+   "default": "0",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "farm_transfer_sources",
+   "fieldtype": "Table",
+   "label": "Farm Transfer Sources",
+   "options": "Dispatch Source",
+   "description": "e.g. Stock Entry, scan field name, status field stock_entry_type = Material Transfer; From/To farm from the warehouses."
+  },
+  {
+   "fieldname": "purchase_return_sources",
+   "fieldtype": "Table",
+   "label": "Purchase Return Sources",
+   "options": "Dispatch Source",
+   "description": "e.g. Purchase Receipt, scan field name, status field status = Return."
   },
   {
    "fieldname": "badges_section",
@@ -1037,7 +1089,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-08 14:00:00.000000",
+ "modified": "2026-12-14 21:55:09.524352",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

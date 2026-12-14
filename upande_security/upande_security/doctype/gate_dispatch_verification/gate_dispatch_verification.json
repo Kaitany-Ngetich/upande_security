@@ -7,10 +7,17 @@
  "field_order": [
   "reference_doctype",
   "reference_name",
+  "movement_type",
+  "direction",
   "farm",
+  "to_farm",
+  "exit_record",
   "column_break_1",
   "vehicle_no",
   "driver_name",
+  "mode_of_transport",
+  "carrier_id_number",
+  "carrier_phone",
   "dispatch_datetime",
   "section_break_1",
   "items_summary",
@@ -24,7 +31,8 @@
   "column_break_2",
   "gate_arrival_time",
   "gate_exit_time",
-  "remarks"
+  "remarks",
+  "overdue_alerted_on"
  ],
  "fields": [
   {
@@ -45,11 +53,46 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "movement_type",
+   "fieldtype": "Select",
+   "label": "Movement",
+   "options": "Dispatch\nFarm Transfer\nPurchase Return",
+   "default": "Dispatch",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "direction",
+   "fieldtype": "Select",
+   "label": "Direction",
+   "options": "Exit\nArrival",
+   "default": "Exit",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
    "fieldname": "farm",
    "fieldtype": "Link",
    "options": "Farm",
    "label": "Farm",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "to_farm",
+   "fieldtype": "Link",
+   "options": "Farm",
+   "label": "To Farm",
+   "depends_on": "eval:doc.movement_type=='Farm Transfer'",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "exit_record",
+   "fieldtype": "Link",
+   "options": "Gate Dispatch Verification",
+   "label": "Exit Record",
+   "read_only": 1,
+   "depends_on": "eval:doc.direction=='Arrival'",
+   "description": "The exit this arrival closes."
   },
   {
    "fieldname": "column_break_1",
@@ -65,8 +108,25 @@
   {
    "fieldname": "driver_name",
    "fieldtype": "Data",
-   "label": "Driver Name",
+   "label": "Carried By / Driver",
    "read_only": 1
+  },
+  {
+   "fieldname": "mode_of_transport",
+   "fieldtype": "Select",
+   "label": "Mode of Transport",
+   "options": "\nCompany Vehicle\nSupplier Vehicle\nHired Vehicle\nTractor\nMotorbike\nOn Foot\nCourier\nOther"
+  },
+  {
+   "fieldname": "carrier_id_number",
+   "fieldtype": "Data",
+   "label": "Carrier ID Number"
+  },
+  {
+   "fieldname": "carrier_phone",
+   "fieldtype": "Data",
+   "label": "Carrier Phone",
+   "options": "Phone"
   },
   {
    "fieldname": "dispatch_datetime",
@@ -147,10 +207,17 @@
    "fieldname": "remarks",
    "fieldtype": "Small Text",
    "label": "Remarks"
+  },
+  {
+   "fieldname": "overdue_alerted_on",
+   "fieldtype": "Datetime",
+   "label": "Overdue Alert Sent",
+   "read_only": 1,
+   "depends_on": "eval:doc.movement_type=='Farm Transfer' && doc.direction=='Exit'"
   }
  ],
  "links": [],
- "modified": "2026-10-13 18:30:00.000000",
+ "modified": "2026-12-14 21:55:09.524352",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Gate Dispatch Verification",

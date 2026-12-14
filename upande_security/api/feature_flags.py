@@ -36,6 +36,8 @@ FEATURE_FIELDS = [
 	"feature_asset_scanning",
 	"feature_gate_dispatch",
 	"feature_gate_receiving",
+	"feature_farm_transfers",
+	"feature_purchase_returns",
 	"feature_vehicle_stickers",
 	"feature_visitor_badges",
 	"feature_supplier_badges",

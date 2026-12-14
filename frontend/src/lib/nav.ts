@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Activity, BookOpen, Database, LayoutDashboard, Cctv, ScanLine, Siren, MapPinned, PersonStanding, ArrowLeftRight, Settings2, Backpack, IdCard, ShieldX, Smartphone, Users, CarFront, Eye, QrCode, CalendarDays, CalendarRange, Clock, ClipboardCheck, Footprints, HardHat, History, Map, PackageCheck, ShieldAlert, Trophy, Truck, UserCheck, Warehouse } from "lucide-react";
+import { Activity, BookOpen, Database, LayoutDashboard, Cctv, ScanLine, Siren, MapPinned, PersonStanding, ArrowLeftRight, Settings2, Backpack, IdCard, ShieldX, Smartphone, Users, CarFront, Eye, QrCode, CalendarDays, CalendarRange, Clock, ClipboardCheck, Footprints, HardHat, History, Map, PackageCheck, ShieldAlert, Trophy, Truck, UserCheck, Warehouse, Repeat2 } from "lucide-react";
 import type { View } from "@/lib/router";
 
 export interface NavItem {
@@ -31,6 +31,7 @@ export const NAV: NavGroup[] = [
       { view: "visitors", label: "Visitors", icon: UserCheck },
       { view: "contractors", label: "Contractors", icon: HardHat },
       { view: "dispatch", label: "Dispatch check", icon: PackageCheck },
+      { view: "goods", label: "Transfers & returns", icon: Repeat2 },
       { view: "receiving", label: "Receiving check", icon: Warehouse },
       { view: "vehicles", label: "Vehicle check", icon: Truck },
       { view: "staff", label: "Staff movement", icon: ArrowLeftRight },
