@@ -225,6 +225,8 @@ doc_events = {
 			"upande_security.api.visitor_sms.on_appointment_insert",
 			# Covert watchlist - see api/watchlist.py. Never raises.
 			"upande_security.api.watchlist.on_doc_event",
+				# Gate SMS for a visit created already checked in (api/gate_sms.py).
+			"upande_security.api.gate_sms.on_doc_event",
 		],
 		# Releases the visitor's badge back to Available the moment
 		# workflow_state reaches Visitor Checked Out, no matter which path
@@ -257,6 +259,8 @@ doc_events = {
 			# Desk-path check-in/out for the covert watchlist; the mobile
 			# endpoints call watchlist.track() themselves (they never save).
 			"upande_security.api.watchlist.on_doc_event",
+			# Gate SMS for a check-in / check-out done from Desk (api/gate_sms.py).
+			"upande_security.api.gate_sms.on_doc_event",
 			# CCTV: a Desk check-in confirms the camera's vehicle visit.
 			"upande_security.cctv.vehicles.on_appointment_update",
 		],
@@ -290,17 +294,14 @@ doc_events = {
 	# Covert watchlist (api/watchlist.py): log a watched person's gate
 	# transactions for Security Heads. Every handler is a no-op while the
 	# watchlist is empty and never raises into the guard's request.
-	"Attendance": {"after_insert": "upande_security.api.watchlist.on_doc_event"},
-	"Gate Movement": {"after_insert": "upande_security.api.watchlist.on_doc_event"},
-	"Gate Vehicle Verification": {"after_insert": "upande_security.api.watchlist.on_doc_event", "on_update": "upande_security.api.watchlist.on_doc_event"},
-	"Gate Dispatch Verification": {"after_insert": "upande_security.api.watchlist.on_doc_event"},
-	"Gate Receiving Verification": {
-		"after_insert": [
-			"upande_security.api.watchlist.on_doc_event",
-			# SMS on arrival to whoever asked for it (api/arrival_sms.py).
-			"upande_security.api.arrival_sms.delivery_arrived",
-		],
-	},
+	#
+	# Gate SMS (api/gate_sms.py): text the people chosen in Security Ops
+	# Settings > Alerts about each gate transaction. Never raises.
+	"Attendance": {"after_insert": ["upande_security.api.watchlist.on_doc_event", "upande_security.api.gate_sms.on_doc_event"]},
+	"Gate Movement": {"after_insert": ["upande_security.api.watchlist.on_doc_event", "upande_security.api.gate_sms.on_doc_event"]},
+	"Gate Vehicle Verification": {"after_insert": ["upande_security.api.watchlist.on_doc_event", "upande_security.api.gate_sms.on_doc_event"], "on_update": ["upande_security.api.watchlist.on_doc_event", "upande_security.api.gate_sms.on_doc_event"]},
+	"Gate Dispatch Verification": {"after_insert": ["upande_security.api.watchlist.on_doc_event", "upande_security.api.gate_sms.on_doc_event"], "on_update": "upande_security.api.gate_sms.on_doc_event"},
+	"Gate Receiving Verification": {"after_insert": ["upande_security.api.watchlist.on_doc_event", "upande_security.api.gate_sms.on_doc_event"], "on_update": "upande_security.api.gate_sms.on_doc_event"},
 }
 
 # Scheduled Tasks
