@@ -330,6 +330,20 @@ GATE_LOGS = {
 		"fields": ["name", "reference_doctype", "reference_name", "farm", "vehicle_no", "driver_name",
 			"items_summary", "gate_verification_status", "gate_verified_by", "gate", "gate_exit_time", "remarks"],
 		"search": ["reference_name", "vehicle_no", "driver_name"],
+		"where": [["movement_type", "=", "Dispatch"]],
+	},
+	# Farm transfers (an exit and an arrival record each) and purchase returns
+	# (api/gate_goods_movement.py) - the same record as dispatch, apart by type.
+	"goods": {
+		"doctype": "Gate Dispatch Verification",
+		"date": "gate_exit_time",
+		"farm": None,
+		"farm_pair": ("farm", "to_farm"),
+		"fields": ["name", "movement_type", "direction", "reference_doctype", "reference_name", "farm", "to_farm",
+			"vehicle_no", "driver_name", "carrier_id_number", "carrier_phone", "mode_of_transport", "exit_record",
+			"gate_verification_status", "gate_verified_by", "gate", "gate_exit_time", "remarks"],
+		"search": ["reference_name", "vehicle_no", "driver_name", "carrier_id_number"],
+		"where": [["movement_type", "in", ["Farm Transfer", "Purchase Return"]]],
 	},
 	"receiving": {
 		"doctype": "Gate Receiving Verification",
@@ -367,7 +381,7 @@ def gate_log(kind, from_date=None, to_date=None, company=None, farm=None, status
 	page_length = min(max(1, frappe.utils.cint(page_length) or 50), 200)
 	dt = spec["doctype"]
 
-	filters = [[spec["date"], "between", [f"{from_date} 00:00:00", f"{to_date} 23:59:59"]]]
+	filters = [[spec["date"], "between", [f"{from_date} 00:00:00", f"{to_date} 23:59:59"]]] + list(spec.get("where") or [])
 	if farm:
 		farms = [farm]
 	elif company:
@@ -383,7 +397,8 @@ def gate_log(kind, from_date=None, to_date=None, company=None, farm=None, status
 		if spec["farm"]:
 			filters.append([spec["farm"], "in", farms])
 		else:
-			or_filters = [["from_farm", "in", farms], ["to_farm", "in", farms]]
+			a, b = spec.get("farm_pair") or ("from_farm", "to_farm")
+			or_filters = [[a, "in", farms], [b, "in", farms]]
 	term = (search or "").strip()
 	if term:
 		names = frappe.get_list(dt, filters=filters, or_filters=[[f, "like", f"%{term}%"] for f in spec["search"]],

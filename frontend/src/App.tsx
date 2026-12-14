@@ -17,6 +17,7 @@ const Overview = lazy(() => import("@/pages/Overview").then((m) => ({ default: m
 const Visitors = lazy(() => import("@/pages/Visitors").then((m) => ({ default: m.Visitors })));
 const Contractors = lazy(() => import("@/pages/Visitors").then((m) => ({ default: m.Contractors })));
 const Dispatch = lazy(() => import("@/pages/Dispatch").then((m) => ({ default: m.Dispatch })));
+const GoodsMovement = lazy(() => import("@/pages/GoodsMovement").then((m) => ({ default: m.GoodsMovement })));
 const Receiving = lazy(() => import("@/pages/Receiving").then((m) => ({ default: m.Receiving })));
 const Vehicles = lazy(() => import("@/pages/Vehicles").then((m) => ({ default: m.Vehicles })));
 const Staff = lazy(() => import("@/pages/Staff").then((m) => ({ default: m.Staff })));
@@ -51,6 +52,7 @@ const PAGES: Partial<Record<View, React.ComponentType>> = {
   visitors: Visitors,
   contractors: Contractors,
   dispatch: Dispatch,
+  goods: GoodsMovement,
   receiving: Receiving,
   vehicles: Vehicles,
   staff: Staff,

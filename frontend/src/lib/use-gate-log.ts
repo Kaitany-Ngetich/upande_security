@@ -13,6 +13,7 @@ const LOG_DOCTYPE: Record<LogKind, string> = {
   dispatch: "Gate Dispatch Verification",
   receiving: "Gate Receiving Verification",
   vehicles: "Gate Vehicle Verification",
+  goods: "Gate Dispatch Verification",
 };
 
 /** One gate log (dispatch / receiving / vehicles): filters, paging, reload. */

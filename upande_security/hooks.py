@@ -335,6 +335,9 @@ scheduler_events = {
             # Security report subscriptions (Security Ops Settings): each row
             # goes out at its own Send At time.
             "upande_security.api.security_report.send_scheduled_reports",
+            # Farm transfers out longer than transfer_overdue_hours with no
+            # arrival scan: tell the receiving farm's Security Heads, once.
+            "upande_security.api.gate_goods_movement.check_overdue_transfers",
         ],
         # CCTV (upande_security/cctv). Every job returns at once while the
         # module is switched off in CCTV Settings.
@@ -793,7 +796,7 @@ fixtures = [
         # a new sibling entry.
         "dt": "Print Format",
         "filters": [
-            ["name", "in", ["Gate Badge Card", "Delivery Note - Gate Copy", "Purchase Receipt - Gate Copy", "Staff Vehicle Sticker Card", "Checkpoint QR Label"]],
+            ["name", "in", ["Gate Badge Card", "Delivery Note - Gate Copy", "Purchase Receipt - Gate Copy", "Stock Entry - Gate Copy", "Staff Vehicle Sticker Card", "Checkpoint QR Label"]],
         ],
     },
     {
