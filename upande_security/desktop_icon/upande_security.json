@@ -1,0 +1,23 @@
+{
+ "app": "upande_security",
+ "creation": "2026-12-14 16:30:00.000000",
+ "docstatus": 0,
+ "doctype": "Desktop Icon",
+ "hidden": 1,
+ "icon": null,
+ "icon_type": "App",
+ "idx": 0,
+ "label": "Upande Security",
+ "link_to": null,
+ "link_type": "External",
+ "logo_url": "/assets/upande_security/images/security_logo.svg",
+ "modified": "2026-12-14 16:30:00.000000",
+ "modified_by": "Administrator",
+ "name": "Upande Security",
+ "owner": "Administrator",
+ "parent_icon": "",
+ "restrict_removal": 0,
+ "roles": [],
+ "standard": 1,
+ "link": "/app/security"
+}
