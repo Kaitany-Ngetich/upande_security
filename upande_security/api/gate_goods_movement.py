@@ -264,7 +264,12 @@ def record_goods_movement(reference=None, gate_verification_status="Verified", i
 		incident = _auto_file_shortfall_incident(target)
 	return {"name": doc.name, "movement_type": doc.movement_type, "direction": doc.direction,
 		"gate_verification_status": status, "shortfall_incident": incident,
-		"from_farm": doc.farm, "to_farm": doc.to_farm}
+		"from_farm": doc.farm, "to_farm": doc.to_farm,
+		# Same shape as verify_dispatch_at_gate, so the guard app's dispatch
+		# screen shows the result card unchanged.
+		"reference_name": doc.reference_name, "is_authorized": True,
+		"item_checks": [{"item_code": r.item_code, "item_name": r.item_name, "expected_qty": r.expected_qty,
+			"actual_qty": r.actual_qty, "match_status": r.match_status} for r in doc.item_checks]}
 
 
 @frappe.whitelist()
