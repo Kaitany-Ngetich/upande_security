@@ -16,6 +16,8 @@ they host - the list is already narrowed for them, and review_visit
 checks it again for a name passed in directly.
 """
 
+import re
+
 import frappe
 
 from upande_security.utils.live import live_update
@@ -297,3 +299,46 @@ def _book_visit(me, visitor_name, phone, scheduled_time, purpose, id_number, org
 		"scheduled_time": str(doc.scheduled_time),
 		"workflow_state": "Approved by Host",
 	}
+
+
+ID_LIKE = re.compile(r"^[A-Za-z]{0,2}\d{5,}$")
+
+
+@frappe.whitelist()
+def find_returning_visitors(query=None):
+	"""Past visitors for the Book a visit form, so a host booking someone
+	who has been before picks them instead of retyping. An ID number (digits,
+	at least five, optionally after a letter or two) finds only that exact
+	person; anything else matches names (at least two letters), newest
+	visit first, one entry per person. Only visits that really happened
+	(checked in) count, as for the gate's own returning-visitor lookup."""
+	if not (frappe.has_permission(DOCTYPE, "create") or _my_employee()):
+		frappe.throw(_("You do not have permission to book visits."), frappe.PermissionError)
+	q = str(query or "").strip()
+	by_id = bool(ID_LIKE.match(q.replace(" ", "")))
+	if by_id:
+		filters = [["custom_id_number", "=", q.replace(" ", "")]]
+	elif len(q) >= 2:
+		filters = [["customer_name", "like", f"%{q}%"]]
+	else:
+		return []
+	rows = frappe.get_all(DOCTYPE, filters=filters + [["custom_check_in_time", "is", "set"]],
+		fields=["customer_name", "customer_phone_number", "custom_id_number", "customer_organization",
+			"custom_mode_of_transport", "custom_vehicles_number_plate", "custom_vehicles_colour",
+			"custom_check_in_time"],
+		order_by="custom_check_in_time desc", limit_page_length=200, ignore_permissions=True)
+	people, seen = [], set()
+	for r in rows:
+		key = (r.custom_id_number or "").strip().upper() or ((r.customer_name or "").strip().lower(), r.customer_phone_number)
+		if key in seen:
+			continue
+		seen.add(key)
+		people.append({
+			"name": r.customer_name, "phone": r.customer_phone_number, "id_number": r.custom_id_number,
+			"organization": r.customer_organization, "transport": r.custom_mode_of_transport,
+			"plate": r.custom_vehicles_number_plate, "colour": r.custom_vehicles_colour,
+			"last_visit": str(r.custom_check_in_time)[:10] if r.custom_check_in_time else None,
+		})
+		if by_id or len(people) >= 8:
+			break
+	return people

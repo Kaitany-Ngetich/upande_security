@@ -10,7 +10,8 @@ import { Picker } from "@/components/ui/picker";
 import { Textarea } from "@/components/ui/textarea";
 import { isError } from "@/lib/frappe";
 import { useScope, useTerms } from "@/lib/scope";
-import { bookVisit, checkIn, checkOut, farmGates, reviewVisit, walkIn, type Visit } from "@/lib/visitors-api";
+import { useDebounced } from "@/lib/use-debounced";
+import { bookVisit, checkIn, checkOut, farmGates, findReturningVisitors, reviewVisit, walkIn, type ReturningVisitor, type Visit } from "@/lib/visitors-api";
 
 const TRANSPORT = ["On Foot", "Vehicle", "Motorcycle", "Taxi"];
 
@@ -384,6 +385,38 @@ export function WalkInDialog({ open, onClose, onDone }: { open: boolean; onClose
 }
 
 /** Book a visit ahead for any host: approved at once, the visitor gets their visit code by SMS. */
+/** Past visitors matching what is typed in the name or ID box: a name lists
+ * everyone it matches, an ID number only that exact person. Picking one
+ * fills the form. */
+function ReturningVisitorSuggestions({ query, onPick }: { query: string; onPick: (v: ReturningVisitor) => void }) {
+  const q = useDebounced(query, 300);
+  const [rows, setRows] = useState<ReturningVisitor[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (q.length < 2) return void setRows([]);
+    findReturningVisitors(q).then((r) => live && setRows(isError(r) ? [] : r));
+    return () => {
+      live = false;
+    };
+  }, [q]);
+  if (!rows.length) return null;
+  return (
+    <div className="rounded-[var(--sd-radius)] border border-[var(--sd-line)] bg-[var(--sd-card)] text-[12px] shadow-sm">
+      <div className="px-2.5 pt-1.5 text-[11px] text-[var(--sd-quiet)]">Has visited before - pick to fill in</div>
+      {rows.map((v) => (
+        <button key={`${v.id_number}-${v.name}-${v.phone}`} type="button" onClick={() => onPick(v)}
+          className="flex w-full items-center justify-between gap-3 px-2.5 py-1.5 text-left hover:bg-[var(--sd-line-soft)]">
+          <span>
+            <span className="font-medium text-[var(--sd-ink)]">{v.name}</span>
+            <span className="text-[var(--sd-muted)]">{[v.id_number && `ID ${v.id_number}`, v.phone, v.organization].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
+          </span>
+          {v.last_visit && <span className="shrink-0 text-[var(--sd-quiet)]">last {v.last_visit}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function BookVisitDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
   const { boot } = useScope();
@@ -397,9 +430,21 @@ export function BookVisitDialog({ open, onClose, onDone }: { open: boolean; onCl
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((cur) => ({ ...cur, [k]: e.target.value }));
+  // Which box the visitor search follows; cleared once someone is picked.
+  const [lookup, setLookup] = useState<"name" | "id" | null>(null);
+  const pick = (v: ReturningVisitor) => {
+    const moving = v.transport && v.transport !== "On Foot" && ["Vehicle", "Motor Bike"].includes(v.transport);
+    setF((c) => ({
+      ...c, visitor_name: v.name || c.visitor_name, phone: v.phone || c.phone, id_number: v.id_number || c.id_number,
+      organization: v.organization || c.organization, transport: moving ? v.transport! : c.transport,
+      plate: moving ? v.plate || "" : c.plate, colour: moving ? v.colour || "" : c.colour,
+    }));
+    setLookup(null);
+  };
   useEffect(() => {
     if (!open) return;
     setF(blank);
+    setLookup(null);
     setHost("");
     setVtype("Visitor");
     setCustomer("");
@@ -452,9 +497,11 @@ export function BookVisitDialog({ open, onClose, onDone }: { open: boolean; onCl
           ) : vtype === "Other Visit" ? (
             <div className="flex flex-col gap-1.5"><Label htmlFor="bv-kind">Kind</Label><Picker id="bv-kind" label="Kind" value={kind} onChange={(v) => setKind(v || "")} options={kinds} /></div>
           ) : <span />}
-          <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="bv-name">{vtype === "Customer" ? "Person coming" : "Visitor's name"}</Label><Input id="bv-name" value={f.visitor_name} onChange={set("visitor_name")} /></div>
+          <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="bv-name">{vtype === "Customer" ? "Person coming" : "Visitor's name"}</Label><Input id="bv-name" value={f.visitor_name} autoComplete="off" onChange={(e) => { set("visitor_name")(e); setLookup("name"); }} />
+            {lookup === "name" && vtype !== "Customer" && <ReturningVisitorSuggestions query={f.visitor_name} onPick={pick} />}</div>
           <div className="flex flex-col gap-1.5"><Label htmlFor="bv-phone">Phone</Label><Input id="bv-phone" inputMode="tel" value={f.phone} onChange={set("phone")} /></div>
-          <div className="flex flex-col gap-1.5"><Label htmlFor="bv-id">ID number</Label><Input id="bv-id" value={f.id_number} onChange={set("id_number")} placeholder="Optional" /></div>
+          <div className="flex flex-col gap-1.5"><Label htmlFor="bv-id">ID number</Label><Input id="bv-id" value={f.id_number} autoComplete="off" onChange={(e) => { set("id_number")(e); setLookup("id"); }} placeholder="Optional" />
+            {lookup === "id" && <ReturningVisitorSuggestions query={f.id_number} onPick={pick} />}</div>
           <div className="flex flex-col gap-1.5 sm:col-span-2"><Label htmlFor="bv-host">Visiting</Label><EmployeePicker id="bv-host" value={host} onChange={(id) => setHost(id)} placeholder="Search the host" /></div>
           <div className="flex flex-col gap-1.5"><Label htmlFor="bv-when">Date and time</Label><Input id="bv-when" type="datetime-local" value={f.when} onChange={set("when")} /></div>
           <div className="flex flex-col gap-1.5"><Label htmlFor="bv-org">Organisation</Label><Input id="bv-org" value={f.organization} onChange={set("organization")} placeholder="Optional" /></div>

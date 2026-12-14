@@ -8,6 +8,14 @@ export const bookVisit = (args: {
   visitor_type?: string; other_visit_type?: string; customer?: string;
 }) => call<{ name: string; customer_name: string; scheduled_time: string }>(`upande_security.api.visit_review.book_visit_for`, args);
 
+/** A past visitor, from find_returning_visitors (newest visit first, one per person). */
+export type ReturningVisitor = {
+  name: string; phone: string | null; id_number: string | null; organization: string | null;
+  transport: string | null; plate: string | null; colour: string | null; last_visit: string | null;
+};
+export const findReturningVisitors = (query: string) =>
+  call<ReturningVisitor[]>("upande_security.api.visit_review.find_returning_visitors", { query });
+
 export type Bucket = "review" | "expected" | "on_site" | "left" | "rejected";
 
 export const BUCKETS: { key: Bucket; label: string }[] = [
