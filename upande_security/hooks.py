@@ -178,6 +178,11 @@ after_migrate = [
 ]
 
 doc_events = {
+	"Email Queue": {
+		# Visitor / appointment emails go out from the visit company's own
+		# mailbox, not the site default (api/email_sender.py).
+		"before_insert": "upande_security.api.email_sender.use_company_account",
+	},
 	"Security Guard Shift Assignment": {
 		# The guard's farm (record + login) follows the shift (api/guard_farm.py).
 		"on_update": "upande_security.api.guard_farm.on_shift_update",
