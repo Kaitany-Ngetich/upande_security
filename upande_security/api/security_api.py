@@ -88,7 +88,7 @@ from upande_security.utils.live import live_update
 
 from upande_security.api.guard_lookup import guard_filters
 
-from upande_security.api import watchlist
+from upande_security.api import gate_sms, watchlist
 from upande_security.api.security_alerts import log_unauthorized_access
 from upande_security.api.visitor_sms import send_system_sms
 from upande_security.utils.visitor_types import WALK_IN_TYPES, walk_in_type
@@ -1685,10 +1685,8 @@ def check_in_visitor(name=None, transport=None, plate=None, colour=None, organiz
 		live_update("Appointment", name)
 		crew_badges = contractor_badge.badge_crew_at_check_in(name)
 		frappe.db.commit()
-		# Text whoever wants to know who comes onto the farm (never raises).
-		from upande_security.api.arrival_sms import visit_arrived
-
-		visit_arrived(name)
+		# Gate SMS to whoever asked for it (api/gate_sms.py; never raises).
+		gate_sms.track("Appointment", name, "Visitor Check-in")
 		watchlist.track("Appointment", name, "Visitor Check-in")
 		# CCTV (switched off unless enabled): confirm the gate camera's vehicle visit.
 		from upande_security.cctv.vehicles import link_checkin
@@ -1802,6 +1800,7 @@ def check_out_visitor(name=None):
 		release_badges_for_visit(name)
 		frappe.db.commit()
 		watchlist.track("Appointment", name, "Visitor Check-out")
+		gate_sms.track("Appointment", name, "Visitor Check-out")
 
 		try:
 			thankyou_enabled = frappe.db.get_single_value("Security Ops Settings", "feature_visitor_sms_otp")
@@ -1972,10 +1971,8 @@ def create_walk_in(customer_name=None, id_number=None, phone=None, email=None, h
 		except Exception:
 			pass
 
-		# Text whoever wants to know who comes onto the farm (never raises).
-		from upande_security.api.arrival_sms import visit_arrived
-
-		visit_arrived(doc.name)
+		# Gate SMS to whoever asked for it (api/gate_sms.py; never raises).
+		gate_sms.track("Appointment", doc.name, "Visitor Check-in")
 
 		# The host's phone, if they have the app (never raises).
 		from upande_security.api.notifications import notify_host_visitor_at_gate
@@ -2992,6 +2989,7 @@ def contractor_gate_checkout():
 	try:
 		now_str = check_out_contractor_visit(appt_name)
 		watchlist.track("Appointment", appt_name, "Contractor Check-out")
+		gate_sms.track("Appointment", appt_name, "Contractor Check-out")
 
 		return {"success": True, "appointment": appt_name, "check_out_time": now_str}
 
@@ -3264,10 +3262,8 @@ def contractor_gate_checkin(
 		crew_badges = badge_crew_at_check_in(appt_name)
 		frappe.db.commit()
 		watchlist.track("Appointment", appt_name, "Visitor Check-in")
-		# Text whoever wants to know who comes onto the farm (never raises).
-		from upande_security.api.arrival_sms import visit_arrived
-
-		visit_arrived(appt_name)
+		# Gate SMS to whoever asked for it (api/gate_sms.py; never raises).
+		gate_sms.track("Appointment", appt_name, "Visitor Check-in")
 
 		result = {
 			'success': True,
@@ -4781,6 +4777,7 @@ def staff_gate_checkout(attendance_name=None, exit_gate=None, sticker=None):
 			)
 			frappe.db.commit()
 			watchlist.track("Gate Movement", attendance_name, "Staff Check-out")
+			gate_sms.track("Gate Movement", attendance_name, "Staff Check-out")
 			return {
 				"success": True,
 				"attendance_name": attendance_name,
@@ -4820,6 +4817,7 @@ def staff_gate_checkout(attendance_name=None, exit_gate=None, sticker=None):
 		live_update("Attendance", attendance_name)
 		frappe.db.commit()
 		watchlist.track("Attendance", attendance_name, "Staff Check-out")
+		gate_sms.track("Attendance", attendance_name, "Staff Check-out")
 
 		return {
 			"success": True,

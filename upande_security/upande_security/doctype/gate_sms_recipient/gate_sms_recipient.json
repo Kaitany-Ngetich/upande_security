@@ -1,0 +1,145 @@
+{
+ "actions": [],
+ "creation": "2026-12-14 00:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "full_name",
+  "mobile_no",
+  "farm",
+  "enabled",
+  "what_section",
+  "visitors",
+  "contractors",
+  "exits_too",
+  "what_col",
+  "deliveries",
+  "dispatches",
+  "company_vehicles",
+  "staff_summary",
+  "staff"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "label": "Employee",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "full_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "in_list_view": 1,
+   "columns": 2,
+   "fetch_from": "employee.employee_name",
+   "fetch_if_empty": 1
+  },
+  {
+   "fieldname": "mobile_no",
+   "fieldtype": "Data",
+   "label": "Mobile No",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Filled from the Employee if left blank"
+  },
+  {
+   "fieldname": "farm",
+   "fieldtype": "Link",
+   "options": "Farm",
+   "label": "Farm",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Blank = every farm"
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "1",
+   "in_list_view": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "what_section",
+   "fieldtype": "Section Break",
+   "label": "What to Text"
+  },
+  {
+   "fieldname": "visitors",
+   "fieldtype": "Check",
+   "label": "Visitors",
+   "default": "1",
+   "description": "Visitors, customers and Other Visits checked in"
+  },
+  {
+   "fieldname": "contractors",
+   "fieldtype": "Check",
+   "label": "Contractors",
+   "default": "1",
+   "description": "Contractor teams checked in"
+  },
+  {
+   "fieldname": "exits_too",
+   "fieldtype": "Check",
+   "label": "Exits Too",
+   "default": "1",
+   "description": "Also text when visitors, contractors and staff leave"
+  },
+  {
+   "fieldname": "what_col",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "deliveries",
+   "fieldtype": "Check",
+   "label": "Deliveries",
+   "default": "1",
+   "description": "Supplier deliveries verified in"
+  },
+  {
+   "fieldname": "dispatches",
+   "fieldtype": "Check",
+   "label": "Dispatches",
+   "default": "1",
+   "description": "Dispatches verified out"
+  },
+  {
+   "fieldname": "company_vehicles",
+   "fieldtype": "Check",
+   "label": "Company Vehicles",
+   "default": "1",
+   "description": "Company vehicles out and back in"
+  },
+  {
+   "fieldname": "staff_summary",
+   "fieldtype": "Check",
+   "label": "Staff Morning Summary",
+   "default": "1",
+   "description": "One text a morning: staff signed in, by department"
+  },
+  {
+   "fieldname": "staff",
+   "fieldtype": "Check",
+   "label": "Each Staff Sign-in",
+   "default": "0",
+   "description": "A text for every staff sign-in - many a day"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-14 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Security",
+ "name": "Gate SMS Recipient",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

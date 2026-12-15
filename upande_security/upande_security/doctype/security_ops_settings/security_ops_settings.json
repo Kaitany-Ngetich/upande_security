@@ -113,6 +113,11 @@
   "feature_watchlist",
   "notification_recipients_section",
   "notification_rules",
+  "gate_sms_section",
+  "feature_gate_sms",
+  "staff_summary_time",
+  "staff_summary_sent_on",
+  "gate_sms_recipients",
   "nearby_alert_section",
   "nearby_guard_alert_radius_m",
   "nearby_alert_col",
@@ -488,7 +493,7 @@
    "fieldname": "visit_purposes",
    "fieldtype": "Small Text",
    "label": "Visit Purposes",
-   "description": "The purposes a guard picks from on the gate app's visitor form, one per line (e.g. Meeting, Delivery, Interview). The app adds \"Other…\" for anything not listed. Empty: Purpose stays free text."
+   "description": "The purposes a guard picks from on the gate app's visitor form, one per line (e.g. Meeting, Delivery, Interview). The app adds \"Other\u2026\" for anything not listed. Empty: Purpose stays free text."
   },
   {
    "fieldname": "visitor_sms_section",
@@ -812,6 +817,38 @@
    "options": "Security Notification Rule"
   },
   {
+   "fieldname": "gate_sms_section",
+   "fieldtype": "Section Break",
+   "label": "Gate SMS",
+   "description": "Text the people below about what passes the gate as it happens - visitors, contractors, deliveries, dispatches, company vehicles and (if ticked) staff. Open a row to choose what that person gets."
+  },
+  {
+   "fieldname": "feature_gate_sms",
+   "fieldtype": "Check",
+   "label": "Gate SMS",
+   "default": "1",
+   "description": "Untick to pause every gate SMS without losing the list"
+  },
+  {
+   "fieldname": "staff_summary_time",
+   "fieldtype": "Time",
+   "label": "Staff Summary Time",
+   "default": "09:00:00",
+   "description": "When the morning staff summary goes out (to rows with Staff Morning Summary ticked)"
+  },
+  {
+   "fieldname": "staff_summary_sent_on",
+   "fieldtype": "Date",
+   "label": "Staff Summary Last Sent",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gate_sms_recipients",
+   "fieldtype": "Table",
+   "options": "Gate SMS Recipient",
+   "label": "Who Gets Gate SMS"
+  },
+  {
    "fieldname": "nearby_alert_section",
    "fieldtype": "Section Break",
    "label": "Nearby-Guard SOS Alert"
@@ -1089,7 +1126,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-14 21:55:09.524352",
+ "modified": "2026-12-15 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",

@@ -58,6 +58,7 @@ FEATURE_FIELDS = [
 	"feature_vehicle_trip_details",
 	"feature_gate_record_corrections",
 	"feature_occurrence_book",
+	"feature_gate_sms",
 	# Which kinds of visit wait for the host before check-in, under the
 	# master switch feature_visitor_approval_workflow (see needs_host_approval).
 	"feature_approval_other_visits",

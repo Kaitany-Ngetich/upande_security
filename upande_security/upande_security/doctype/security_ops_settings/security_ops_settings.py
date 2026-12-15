@@ -21,6 +21,7 @@ class SecurityOpsSettings(Document):
 			)
 		self.validate_coverage_grid()
 		self.fill_appointment_recipient_contacts()
+		self.fill_gate_sms_recipients()
 		self.auto_mark_single_gate_farms_as_main()
 		self.validate_report_subscriptions()
 		self.validate_custom_words()
@@ -152,6 +153,26 @@ class SecurityOpsSettings(Document):
 					self.coverage_stale_hours, self.coverage_fresh_hours
 				)
 			)
+
+	def fill_gate_sms_recipients(self):
+		"""Gate SMS rows: name and mobile number off the Employee when left
+		blank; a row with no number at all would never be texted."""
+		from upande_security.upande_security.doctype.appointment_notification_recipient.appointment_notification_recipient import (
+			employee_contact,
+		)
+
+		for row in self.get("gate_sms_recipients") or []:
+			if row.employee:
+				if not row.full_name:
+					row.full_name = frappe.db.get_value("Employee", row.employee, "employee_name")
+				if not row.mobile_no:
+					row.mobile_no = employee_contact(row.employee)[1]
+			if not (row.mobile_no or "").strip():
+				frappe.throw(
+					_("Gate SMS row {0}: no mobile number for {1} - type one in, or add it to their Employee record.").format(
+						row.idx, row.full_name or row.employee or _("this person")
+					)
+				)
 
 	def fill_appointment_recipient_contacts(self):
 		"""Resolve each recipient's email/WhatsApp off their Employee record.
