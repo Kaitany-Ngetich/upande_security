@@ -423,6 +423,47 @@ def final_exit_visitor(reference=None, appointment=None, gate=None):
 	return info
 
 
+@frappe.whitelist(methods=["POST"])
+def passenger_leaves(appointment, badge, gate=None):
+	"""One passenger of a visit leaves for good: their open gate entries are
+	closed and their badge comes back; the visit stays open for the rest.
+	Never the visitor's own badge - that is the visit's final exit."""
+	from upande_security.api.gate_movement import require_check_in_out
+	require_check_in_out()
+	appt = _appointment(appointment)
+	if not appt:
+		frappe.throw(_("Visit {0} not found.").format(appointment))
+	name = _badge_name(badge) or badge
+	if not frappe.db.exists(BADGE, name):
+		frappe.throw(_("Badge {0} not found.").format(badge))
+	doc = frappe.get_doc(BADGE, name)
+	if doc.current_appointment != appt.name or doc.status != "Issued":
+		frappe.throw(_("Badge {0} is not on this visit.").format(doc.badge_number))
+	if not _is_passenger(doc, appt):
+		frappe.throw(_("Badge {0} is the visitor's own badge - use the visit's check out.").format(doc.badge_number))
+	farm = _guard_farm() or doc.farm
+	for m in _movements(doc.name, appt.name, open_only=True):
+		if m.farm == farm:
+			_close(m, gate, farm)
+		else:
+			_close(m, remarks="No exit scan - left for good from " + farm)
+	holder = doc.holder_name
+	# Unheld, the badge decides: back in stock, or Held at Other Farm.
+	doc.current_appointment = None
+	doc.holder_name = None
+	doc.holder_id_number = None
+	if farm != doc.farm:
+		doc.held_at_farm = farm
+	doc.save(ignore_permissions=True)
+	frappe.db.commit()
+	return {
+		"badge_number": doc.badge_number,
+		"holder_name": holder,
+		"badge_status": doc.status,
+		"return_badge_to": doc.farm if farm != doc.farm else None,
+	}
+
+
 @frappe.whitelist()
 def visit_route(appointment):
 	"""For the gate screen: the visitor's badge, where they have been and
