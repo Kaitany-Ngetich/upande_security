@@ -12,7 +12,8 @@ texts; each person ticks what they want:
     Deliveries        supplier delivery verified in at the gate
     Dispatches        dispatch verified out at the gate
     Company Vehicles  company vehicle out / back in
-    Staff             staff signing in and out - off by default, it fires all day
+    Staff Morning Summary  one text a morning: staff signed in, by department
+    Each Staff Sign-in     staff signing in and out - off by default, it fires all day
     Exits Too         also text when visitors / contractors / staff leave
 
 A row's farm narrows it to that farm (blank = every farm). The "Gate SMS"
@@ -374,3 +375,107 @@ def track(doctype, name, event):
 			_movement(doc, exit)
 	except Exception:
 		frappe.log_error("Gate SMS: " + doctype + " " + str(name), frappe.get_traceback())
+
+
+# --- morning staff summary -----------------------------------------------------------------
+#
+# Staff sign-ins are too many to text one by one, so a row can instead get
+# one text a morning per farm: how many staff signed in, by department -
+# "Altura Blooms staff in by 09:00 (15 Dec): Production 120, Packhouse 45,
+# Admin 8. Total 173." Sent by the 15-minute scheduler once the day's
+# Staff Summary Time has passed, once a day (the date is kept in the
+# settings, so a deploy or a cache clear can never send it twice).
+
+SUMMARY_TIME = "staff_summary_time"
+SUMMARY_SENT_ON = "staff_summary_sent_on"
+DEFAULT_SUMMARY_TIME = "09:00:00"
+
+
+def _department_label(department):
+	if not department:
+		return "No department"
+	name = frappe.db.get_value("Department", department, "department_name")
+	return _clean(name) or _clean(department)
+
+
+def staff_counts(farm, day):
+	"""{department label: number of staff} who signed in at `farm`'s gate on
+	`day` - gate check-in Attendance and Movement Log Only sign-ins alike,
+	each person counted once."""
+	people = {}
+	for r in frappe.get_all(
+		"Attendance",
+		filters={"attendance_date": day, "custom_farm": farm, "custom_gate_app_entry": 1, "docstatus": ["<", 2],
+			"status": "Present"},
+		fields=["employee", "department"],
+	):
+		people.setdefault(r.employee, r.department)
+	for r in frappe.get_all(
+		"Gate Movement",
+		filters={"movement_date": day, "farm": farm, "party_type": "Staff", "time_in": ["is", "set"]},
+		fields=["employee", "department"],
+	):
+		if r.employee:
+			people.setdefault(r.employee, r.department)
+	counts = {}
+	for department in people.values():
+		label = _department_label(department)
+		counts[label] = counts.get(label, 0) + 1
+	return counts
+
+
+def staff_summary_message(farm, counts, when):
+	"""'Altura Blooms staff in by 09:00 (15 Dec): Production 120, Packhouse 45. Total 165.'"""
+	head = (_clean(farm) or "Farm") + " staff in by " + when.strftime("%H:%M") + " (" + when.strftime("%d %b").lstrip("0") + ")"
+	if not counts:
+		return head + ": none signed in at the gate yet."
+	parts = [k + " " + str(v) for k, v in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+	return head + ": " + ", ".join(parts) + ". Total " + str(sum(counts.values())) + "."
+
+
+def _summary_rows(settings):
+	return [r for r in settings.get(TABLE) or [] if r.get("enabled") and r.get("staff_summary")]
+
+
+def _farms_for(row, active_farms):
+	return [row.farm] if _clean(row.get("farm")) else active_farms
+
+
+def send_staff_summaries():
+	"""Scheduler (every 15 minutes): the morning staff summary, once a day."""
+	try:
+		if not is_feature_enabled(SWITCH):
+			return
+		settings = frappe.get_single("Security Ops Settings")
+		rows = _summary_rows(settings)
+		if not rows:
+			return
+		now = frappe.utils.now_datetime()
+		today = now.date()
+		at = frappe.utils.get_time(settings.get(SUMMARY_TIME) or DEFAULT_SUMMARY_TIME)
+		if now.time() < at or str(settings.get(SUMMARY_SENT_ON) or "") == str(today):
+			return
+		# Claim the day first: a failure below must not resend every 15 minutes.
+		frappe.db.set_single_value("Security Ops Settings", SUMMARY_SENT_ON, today)
+		frappe.db.commit()
+
+		from upande_security.api.visitor_sms import _normalize_kenyan_number
+
+		active = sorted({f for f in frappe.get_all("Attendance", filters={"attendance_date": today,
+			"custom_gate_app_entry": 1}, pluck="custom_farm") if f}
+			| {f for f in frappe.get_all("Gate Movement", filters={"movement_date": today, "party_type": "Staff"},
+			pluck="farm") if f})
+		by_farm = {}
+		for row in rows:
+			number = _normalize_kenyan_number(row.get("mobile_no") or "")
+			if not number:
+				continue
+			for farm in _farms_for(row, active):
+				numbers = by_farm.setdefault(farm, [])
+				if number not in numbers:
+					numbers.append(number)
+		for farm, numbers in by_farm.items():
+			frappe.enqueue("upande_security.api.gate_sms.deliver", numbers=numbers,
+				message=staff_summary_message(farm, staff_counts(farm, today), now))
+	except Exception:
+		frappe.log_error("Gate SMS: staff summary", frappe.get_traceback())

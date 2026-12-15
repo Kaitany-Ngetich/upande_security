@@ -18,6 +18,7 @@
   "deliveries",
   "dispatches",
   "company_vehicles",
+  "staff_summary",
   "staff"
  ],
  "fields": [
@@ -115,11 +116,18 @@
    "description": "Company vehicles out and back in"
   },
   {
+   "fieldname": "staff_summary",
+   "fieldtype": "Check",
+   "label": "Staff Morning Summary",
+   "default": "1",
+   "description": "One text a morning: staff signed in, by department"
+  },
+  {
    "fieldname": "staff",
    "fieldtype": "Check",
-   "label": "Staff",
+   "label": "Each Staff Sign-in",
    "default": "0",
-   "description": "Every staff sign-in - many texts a day"
+   "description": "A text for every staff sign-in - many a day"
   }
  ],
  "index_web_pages_for_search": 0,

@@ -310,6 +310,9 @@ doc_events = {
 scheduler_events = {
     "cron": {
         "*/15 * * * *": [
+            # Gate SMS: the morning staff summary by department, once a day
+            # after Staff Summary Time (api/gate_sms.py).
+            "upande_security.api.gate_sms.send_staff_summaries",
             # Move each rostered guard's farm (record + login) to the farm of
             # the shift they are on or about to start (api/guard_farm.py).
             "upande_security.api.guard_farm.sync_all_guards",

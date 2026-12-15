@@ -260,3 +260,49 @@ class TestEntryPoints(unittest.TestCase):
 				patch.object(g, "_visit") as visit:
 			g.track("Appointment", "A1", "Visitor Check-out")
 		visit.assert_not_called()
+
+
+class TestStaffSummary(unittest.TestCase):
+	def test_message_by_department_biggest_first(self):
+		import datetime
+
+		when = datetime.datetime(2026, 12, 15, 9, 0)
+		msg = g.staff_summary_message("Altura Blooms", {"Admin": 8, "Production": 120, "Packhouse": 45}, when)
+		self.assertEqual(msg, "Altura Blooms staff in by 09:00 (15 Dec): Production 120, Packhouse 45, Admin 8. Total 173.")
+		self.assertEqual(g.staff_summary_message("Altura Blooms", {}, when),
+			"Altura Blooms staff in by 09:00 (15 Dec): none signed in at the gate yet.")
+
+	def test_each_person_counted_once_across_both_logs(self):
+		def get_all(doctype, filters=None, fields=None, pluck=None):
+			if doctype == "Attendance":
+				return [frappe._dict(employee="E1", department="PROD - AB"), frappe._dict(employee="E2", department="PROD - AB")]
+			return [frappe._dict(employee="E2", department="PROD - AB"), frappe._dict(employee="E3", department=None)]
+
+		with patch.object(frappe, "get_all", side_effect=get_all), \
+				patch.object(frappe.db, "get_value", return_value="Production"):
+			self.assertEqual(g.staff_counts("Altura Blooms", "2026-12-15"), {"Production": 2, "No department": 1})
+
+	def run_summary(self, rows, now="2026-12-15 09:05:00", sent_on=None, time="09:00:00"):
+		s = frappe._dict({g.TABLE: rows, g.SUMMARY_TIME: time, g.SUMMARY_SENT_ON: sent_on})
+		with patch.object(g, "is_feature_enabled", return_value=True), \
+				patch.object(frappe, "get_single", return_value=s), \
+				patch.object(frappe.utils, "now_datetime", return_value=frappe.utils.get_datetime(now)), \
+				patch.object(frappe.db, "set_single_value") as claim, patch.object(frappe.db, "commit"), \
+				patch.object(frappe, "get_all", return_value=["Altura Blooms"]), \
+				patch.object(g, "staff_counts", return_value={"Production": 3}), \
+				patch.object(frappe, "enqueue") as enqueue:
+			g.send_staff_summaries()
+		return claim, enqueue
+
+	def test_sent_once_after_the_time(self):
+		rows = [row(mobile_no="0723732452", staff_summary=1), row(mobile_no="0700000002", staff_summary=0)]
+		claim, enqueue = self.run_summary(rows)
+		claim.assert_called_once()
+		enqueue.assert_called_once()
+		self.assertEqual(enqueue.call_args.kwargs["numbers"], ["254723732452"])
+		self.assertIn("Production 3. Total 3.", enqueue.call_args.kwargs["message"])
+
+	def test_not_before_the_time_nor_twice_a_day(self):
+		rows = [row(mobile_no="0723732452", staff_summary=1)]
+		self.assertFalse(self.run_summary(rows, now="2026-12-15 08:55:00")[1].called)
+		self.assertFalse(self.run_summary(rows, sent_on="2026-12-15")[1].called)

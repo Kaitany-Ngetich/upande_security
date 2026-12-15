@@ -115,6 +115,8 @@
   "notification_rules",
   "gate_sms_section",
   "feature_gate_sms",
+  "staff_summary_time",
+  "staff_summary_sent_on",
   "gate_sms_recipients",
   "nearby_alert_section",
   "nearby_guard_alert_radius_m",
@@ -826,6 +828,19 @@
    "label": "Gate SMS",
    "default": "1",
    "description": "Untick to pause every gate SMS without losing the list"
+  },
+  {
+   "fieldname": "staff_summary_time",
+   "fieldtype": "Time",
+   "label": "Staff Summary Time",
+   "default": "09:00:00",
+   "description": "When the morning staff summary goes out (to rows with Staff Morning Summary ticked)"
+  },
+  {
+   "fieldname": "staff_summary_sent_on",
+   "fieldtype": "Date",
+   "label": "Staff Summary Last Sent",
+   "read_only": 1
   },
   {
    "fieldname": "gate_sms_recipients",
