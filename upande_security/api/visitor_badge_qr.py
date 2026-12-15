@@ -9,6 +9,24 @@
 import frappe
 
 
+def release_passenger_badges(appointment, own_badge=None):
+	"""Passengers' badges on a visit go back to stock with the visit. Called
+	from every checkout path (this hook and check_out_visitor, which writes
+	straight to the database). Returns the badges released."""
+	names = frappe.get_all(
+		"Gate Badge",
+		filters={"current_appointment": appointment, "status": "Issued", "name": ["!=", own_badge or ""]},
+		pluck="name",
+	)
+	for name in names:
+		frappe.db.set_value(
+			"Gate Badge", name,
+			{"status": "Available", "current_appointment": None, "holder_name": None, "holder_id_number": None,
+				"issued_at": None, "issued_by": None},
+		)
+	return names
+
+
 def release_badge_on_checkout(doc, method=None):
 	"""Releases the visitor's badge back to Available the moment an
 	Appointment reaches Visitor Checked Out - wired via hooks.py doc_events
@@ -32,6 +50,7 @@ def release_badge_on_checkout(doc, method=None):
 	"""
 	if doc.workflow_state != "Visitor Checked Out":
 		return
+	release_passenger_badges(doc.name, doc.custom_visitor_badge)
 	if not doc.custom_visitor_badge:
 		return
 

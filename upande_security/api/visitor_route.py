@@ -242,6 +242,11 @@ def _route(badge_name, appt, badge=None):
 	}
 
 
+def _is_passenger(badge, appt):
+	"""A passenger's badge: on the visit, but not the visit's own badge."""
+	return bool(appt.custom_visitor_badge) and badge.name != appt.custom_visitor_badge
+
+
 def _visit_info(badge, appt):
 	host = frappe.db.get_value("Employee", appt.custom_meet_with, "employee_name") if appt.custom_meet_with else None
 	info = {
@@ -254,6 +259,9 @@ def _visit_info(badge, appt):
 		"host": host,
 		"home_farm": _home_farm(appt, badge),
 	}
+	if _is_passenger(badge, appt):
+		info["visitor"] = (badge.holder_name or "Passenger") + " (passenger with " + (appt.customer_name or appt.name) + ")"
+		info["passenger"] = True
 	info.update(_route(badge.name, appt, badge))
 	return info
 
@@ -368,16 +376,40 @@ def final_exit_visitor(reference=None, appointment=None, gate=None):
 	frappe.db.commit()
 
 	info = _visit_info(badge, appt)
+	if _is_passenger(badge, appt):
+		# A passenger leaving on their own: only their badge comes back; the
+		# visit stays open for the visitor.
+		# Unheld, the badge decides: back in stock, or Held at Other Farm.
+		doc = frappe.get_doc(BADGE, badge.name)
+		doc.current_appointment = None
+		doc.holder_name = None
+		doc.holder_id_number = None
+		if farm != badge.farm:
+			doc.held_at_farm = farm
+		doc.save(ignore_permissions=True)
+		frappe.db.commit()
+		info.update({
+			"accepted": True, "direction": "Final Exit", "farm": farm, "visit_checked_out": False,
+			"badge_status": frappe.db.get_value(BADGE, badge.name, "status"),
+			"return_badge_to": badge.farm if farm != badge.farm else None,
+		})
+		return info
+	passenger_badges = frappe.get_all(
+		BADGE, filters={"current_appointment": appt.name, "status": "Issued", "name": ["!=", badge.name]}, pluck="name"
+	)
 	result = check_out_visitor(appt.name)
 	if isinstance(result, dict) and result.get("error"):
 		return {"accepted": False, "error": result["error"]}
 
-	# check_out_visitor put the badge back in stock; it is physically here.
-	if farm != badge.farm:
-		doc = frappe.get_doc(BADGE, badge.name)
-		doc.held_at_farm = farm
-		doc.save(ignore_permissions=True)
-		frappe.db.commit()
+	# check_out_visitor put the badges back in stock; they are physically here.
+	for name in [badge.name] + passenger_badges:
+		doc = frappe.get_doc(BADGE, name)
+		if farm != doc.farm and doc.status == "Available":
+			doc.held_at_farm = farm
+			doc.save(ignore_permissions=True)
+	frappe.db.commit()
+	if passenger_badges:
+		info["passenger_badges_collected"] = len(passenger_badges)
 	info.update(
 		{
 			"accepted": True,

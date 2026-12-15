@@ -1793,6 +1793,9 @@ def check_out_visitor(name=None):
 				existing.custom_visitor_badge,
 				{"status": "Available", "current_appointment": None},
 			)
+		# Passengers' badges on the visit come back with it.
+		from upande_security.api.visitor_badge_qr import release_passenger_badges
+		release_passenger_badges(name, existing.custom_visitor_badge)
 		# A contractor visit checked out here (not via contractor_gate_checkout)
 		# must hand its contractor badges back too, or the pool drains.
 		from upande_security.api.contractor_badge import release_badges_for_visit
@@ -3579,7 +3582,7 @@ def list_supplier_badges(status=None, company=None, limit=None):
 
 
 @frappe.whitelist()
-def issue_visitor_badge(name=None, badge_number=None, reference=None):
+def issue_visitor_badge(name=None, badge_number=None, reference=None, holder_name=None, holder_id_number=None):
 	"""Link a pre-printed physical Visitor Badge to an Appointment.
 
 	`reference` is the badge QR as scanned (/visitor-received?company=&farm=
@@ -3603,8 +3606,14 @@ def issue_visitor_badge(name=None, badge_number=None, reference=None):
 	The feature-flag raise is deliberately INSIDE the try: a disabled feature
 	soft-fails through the except (rollback + Error Log + {"error"}), as the
 	original did.
+
+	With holder_name it is a PASSENGER's badge: one more badge on the same
+	visit, carrying the passenger's name. The visit's own badge
+	(custom_visitor_badge) stays the visitor's; every badge on the visit is
+	released at checkout (visitor_badge_qr.release_badge_on_checkout).
 	"""
 	try:
+		passenger = (holder_name or "").strip()
 		if frappe.db.get_single_value("Security Ops Settings", "feature_visitor_badges") == 0:
 			raise Exception("This feature is not enabled on this instance.")
 
@@ -3707,7 +3716,15 @@ def issue_visitor_badge(name=None, badge_number=None, reference=None):
 		# - re-issuing used to overwrite the link and strand the first badge
 		# as Issued to a visit that no longer pointed at it.
 		held = appt.custom_visitor_badge
-		if held and held != badge.name:
+		if passenger:
+			if not held:
+				return {"error": "Give the visitor their own badge first, then the passengers'."}
+			if held == badge.name:
+				return {"error": "Badge " + str(badge_number) + " is the visitor's own badge - scan another for the passenger."}
+			if badge.status == "Issued" and badge.current_appointment == name:
+				return {"error": "Badge " + str(badge_number) + " is already given to "
+					+ (frappe.db.get_value("Gate Badge", badge.name, "holder_name") or "a passenger") + " on this visit."}
+		elif held and held != badge.name:
 			old = frappe.db.get_value("Gate Badge", held, ["badge_number", "status", "current_appointment"], as_dict=True)
 			if old and old.status == "Issued" and old.current_appointment == name:
 				return {
@@ -3719,6 +3736,11 @@ def issue_visitor_badge(name=None, badge_number=None, reference=None):
 		badge_doc = frappe.get_doc("Gate Badge", badge.name)
 		badge_doc.status = "Issued"
 		badge_doc.current_appointment = name
+		if passenger:
+			badge_doc.holder_name = passenger
+			badge_doc.holder_id_number = (holder_id_number or "").strip() or None
+			badge_doc.issued_at = frappe.utils.now_datetime()
+			badge_doc.issued_by = current_user
 		try:
 			badge_doc.save(ignore_permissions=True)
 		except frappe.TimestampMismatchError:
@@ -3732,11 +3754,13 @@ def issue_visitor_badge(name=None, badge_number=None, reference=None):
 				+ ") was just issued to another visit — rescan or pick a different badge."
 			}
 
-		frappe.db.set_value("Appointment", name, "custom_visitor_badge", badge.name)
+		if not passenger:
+			frappe.db.set_value("Appointment", name, "custom_visitor_badge", badge.name)
 		live_update("Appointment", name)
 		frappe.db.commit()
 		return {
 			"badge_number": badge_number,
+			"holder_name": passenger or None,
 			"company": company,
 			"farm": farm,
 			"confirm_url": frappe.utils.get_url()
@@ -3751,6 +3775,31 @@ def issue_visitor_badge(name=None, badge_number=None, reference=None):
 		frappe.db.rollback()
 		frappe.log_error("issue_visitor_badge", str(e))
 		return {"error": str(e)}
+@frappe.whitelist()
+def visit_passenger_badges(name=None):
+	"""Passenger badges on a visit, and the passenger names recorded on it
+	(suggestions for whom the next badge is for)."""
+	name = str(name or "").strip()
+	if not name or not frappe.db.exists("Appointment", name):
+		return {"badges": [], "passenger_names": [], "passengers": 0}
+	main = frappe.db.get_value("Appointment", name, "custom_visitor_badge")
+	badges = frappe.get_all(
+		"Gate Badge",
+		filters={"badge_type": "Visitor", "current_appointment": name, "status": ["!=", "Available"], "name": ["!=", main or ""]},
+		fields=["name", "badge_number", "farm", "holder_name", "holder_id_number", "status"],
+		order_by="issued_at asc",
+	)
+	names = frappe.get_all(
+		"Appointment Passenger", filters={"parent": name, "parenttype": "Appointment"},
+		fields=["full_name", "id_number"], order_by="idx asc",
+	)
+	return {
+		"badges": badges,
+		"passenger_names": [n for n in names if n.full_name],
+		"passengers": frappe.utils.cint(frappe.db.get_value("Appointment", name, "custom_number_of_passengers")),
+	}
+
+
 @frappe.whitelist()
 def update_supplier_badge(name=None, supplier=None, company=None, status=None):
 	"""Edit a Supplier Badge from the Command Center badge screen; also the
