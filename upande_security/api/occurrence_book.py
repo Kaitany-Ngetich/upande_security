@@ -28,7 +28,7 @@ from frappe import _
 from frappe.utils import cint, now_datetime
 
 from upande_security.api.feature_flags import require_feature
-from upande_security.api.gate_movement import _covers, _roster_guard, _shift_window, guard_post
+from upande_security.api.gate_movement import _covers, _roster_guard, _shift_window, get_farm_gates, guard_post
 
 FEATURE = "feature_occurrence_book"
 OB = "Occurrence Book Entry"
@@ -525,6 +525,8 @@ def prepare_handover():
 		"summary": _summary(user, farm, start, end),
 		"entries": [_entry_row(e) for e in entries],
 		"candidates": _candidates(user, shift, farm, post),
+		# No post known (not on the roster): the app asks which post, suggesting these.
+		"post_options": [] if post else [g["gate_name"] for g in get_farm_gates(farm)],
 		"pending": _handover_row(frappe.get_doc(HO, pending), True) if pending else None,
 	}
 
@@ -563,16 +565,19 @@ def _parse_items(items):
 
 
 @frappe.whitelist(methods=["POST"])
-def submit_handover(incoming_user, items=None, notes=None):
-	"""The outgoing guard hands the post over to incoming_user."""
+def submit_handover(incoming_user, items=None, notes=None, post=None):
+	"""The outgoing guard hands the post over to incoming_user. post is what the
+	guard keyed in when the roster gives them none; a rostered post wins."""
 	require_feature(FEATURE)
 	user = frappe.session.user
 	if not incoming_user or incoming_user == user or not frappe.db.get_value("User", incoming_user, "enabled"):
 		frappe.throw(_("Choose the guard taking over."))
+	typed_post = (post or "").strip()[:140]
 	shift = _my_shift(user)
 	farm, post = _where(user, shift)
 	if not farm:
 		frappe.throw(_(NO_FARM))
+	post = post or typed_post or None
 	if frappe.db.exists(HO, {"outgoing_user": user, "status": "Pending",
 			"handed_over_at": [">=", now_datetime() - timedelta(hours=12)]}):
 		frappe.throw(_("Your handover is already waiting for the next guard. Cancel it first to hand over to someone else."))
