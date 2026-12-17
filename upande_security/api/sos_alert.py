@@ -314,6 +314,9 @@ def trigger_nearby_guard_alert(latitude, longitude, incident_name=None):
 		frappe.response["message"] = {"alerted": 0, "error": str(e)}
 		return
 
+	from upande_security.api.sos_place import place_text
+
+	place = place_text(latitude, longitude) if nearby else ""
 	messages = []
 	for g in nearby:
 		messages.append(
@@ -322,7 +325,8 @@ def trigger_nearby_guard_alert(latitude, longitude, incident_name=None):
 				"priority": "high",
 				"sound": "default",
 				"title": "SOS — " + guard_name + " needs help",
-				"body": guard_name + " is " + str(g["distance_m"]) + "m away and triggered an SOS.",
+				"body": guard_name + " is " + str(g["distance_m"]) + "m away and triggered an SOS."
+				+ (" " + place if place else ""),
 				"data": {
 					"type": "sos_alert",
 					"guard_name": guard_name,
@@ -330,6 +334,7 @@ def trigger_nearby_guard_alert(latitude, longitude, incident_name=None):
 					"longitude": longitude,
 					"incident_name": incident_name or "",
 					"distance_m": g["distance_m"],
+					"place": place,
 				},
 				"channelId": "sos-alerts",
 			}
@@ -340,5 +345,6 @@ def trigger_nearby_guard_alert(latitude, longitude, incident_name=None):
 	frappe.response["message"] = {
 		"alerted": len(nearby),
 		"guards": [{"guard_name": g["guard_name"], "distance_m": g["distance_m"]} for g in nearby],
+		"place": place,
 		"push_result": send_result,
 	}

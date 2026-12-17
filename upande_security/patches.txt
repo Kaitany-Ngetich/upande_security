@@ -46,3 +46,4 @@ upande_security.patches.brand_security_emails
 upande_security.patches.remove_sticker_requests
 upande_security.patches.mark_dispatch_movement_type
 upande_security.patches.move_arrival_sms_to_gate_sms
+upande_security.patches.security_head_reviews_visits

@@ -4,7 +4,7 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "links": [],
- "modified": "2026-12-08 14:00:00.000000",
+ "modified": "2026-12-17 12:30:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Shift Handover",
@@ -26,6 +26,23 @@
    "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1
+  },
+  {
+   "fieldname": "handover_type",
+   "fieldtype": "Select",
+   "label": "Handover Type",
+   "options": "Post\nSecurity Head",
+   "default": "Post",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Post: a guard hands a gate/post to the next guard. Security Head: a Security Head hands their duty (all their farms) to the next Security Head."
+  },
+  {
+   "fieldname": "farms",
+   "fieldtype": "Small Text",
+   "label": "Farms Covered",
+   "depends_on": "eval:doc.handover_type=='Security Head'",
+   "read_only": 1
   },
   {
    "fieldname": "farm",
@@ -223,6 +240,8 @@
  "description": "A guard handing the post over to the next guard: equipment, open issues and the shift's summary, accepted or disputed by the incoming guard.",
  "field_order": [
   "status",
+  "handover_type",
+  "farms",
   "farm",
   "post",
   "col_1",
