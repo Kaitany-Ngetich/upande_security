@@ -50,6 +50,10 @@ GUARD_CATEGORIES = (
 HANDOVER_BEFORE = timedelta(hours=2)
 HANDOVER_AFTER = timedelta(hours=4)
 REVIEW_ROLES = {"System Manager", "Security Head"}
+GUARD_ROLES = ("Gate Guard", "Security Guard")
+# Guards need not be on the roster: their linked farm, or the farm they chose
+# on the Gate screen (sent as checking_farm), is enough.
+NO_FARM = "We can't tell which farm you are at. Choose your farm on the Gate screen, then try again."
 
 
 # --- who and where ------------------------------------------------------------
@@ -375,7 +379,7 @@ def search_handover_guards(query=None):
 		return []
 	farm, _post = _where(user, _my_shift(user))
 	if not farm:
-		frappe.throw(_("You are not on a farm's roster now, so there is no post to hand over."))
+		frappe.throw(_(NO_FARM))
 	company = frappe.db.get_value("Farm", farm, "company") if frappe.get_meta("Farm").has_field("company") else None
 	like = f"%{q}%"
 	found = {}
@@ -409,6 +413,34 @@ def search_handover_guards(query=None):
 		found.setdefault(g.user, {"name": g.full_name or g.name, "ref": g.name, "designation": "Security Guard",
 			"farm": g.farm or ""})
 
+	# Guard logins linked to no Employee or Security Guard record - common on
+	# farms without a roster. Kept to this farm's company: Farm / Company
+	# permission, or (no such permission at all) an email domain the company's
+	# employees use.
+	role_users = set(frappe.get_all("Has Role", filters={"role": ["in", GUARD_ROLES], "parenttype": "User"},
+		pluck="parent", distinct=True))
+	for u in frappe.get_all(
+		"User",
+		filters={"enabled": 1, "name": ["in", list(role_users) or [""]]},
+		or_filters=[["full_name", "like", like], ["name", "like", like]],
+		fields=["name", "full_name"],
+		limit_page_length=50,
+	):
+		if u.name in found:
+			continue
+		perms = frappe.get_all("User Permission", filters={"user": u.name, "allow": ["in", ["Farm", "Company"]]},
+			fields=["allow", "for_value"])
+		farms = {p.for_value for p in perms if p.allow == "Farm"}
+		companies = {p.for_value for p in perms if p.allow == "Company"}
+		if company and perms:
+			farm_companies = {frappe.db.get_value("Farm", f, "company") for f in farms} if farms else set()
+			if company not in companies and company not in farm_companies:
+				continue
+		elif company and _domain(u.name) not in _company_domains(company):
+			continue
+		found[u.name] = {"name": u.full_name or u.name, "ref": "", "designation": "Guard",
+			"farm": farm if farm in farms else (sorted(farms)[0] if farms else "")}
+
 	found.pop(user, None)
 	if not found:
 		return []
@@ -424,6 +456,19 @@ def search_handover_guards(query=None):
 			"farm": farm if same else p["farm"], "same_farm": same})
 	out.sort(key=lambda c: (not c["same_farm"], c["name"].lower()))
 	return out[:20]
+
+
+def _domain(email):
+	return (email or "").rpartition("@")[2].lower()
+
+
+def _company_domains(company):
+	"""Email domains the company's employees log in with (cached per request)."""
+	cache = frappe.flags.setdefault("handover_domains", {})
+	if company not in cache:
+		cache[company] = {_domain(u) for u in frappe.get_all("Employee",
+			filters={"company": company, "user_id": ["is", "set"]}, pluck="user_id") if "@" in (u or "")}
+	return cache[company]
 
 
 def _handover_row(h, with_items=False):
@@ -463,7 +508,7 @@ def prepare_handover():
 	shift = _my_shift(user)
 	farm, post = _where(user, shift)
 	if not farm:
-		frappe.throw(_("You are not on a farm's roster now, so there is no post to hand over."))
+		frappe.throw(_(NO_FARM))
 	start = shift.start if shift else now_datetime() - timedelta(hours=12)
 	end = min(shift.end, now_datetime()) if shift else now_datetime()
 	pending = frappe.db.get_value(HO, {"outgoing_user": user, "status": "Pending",
@@ -527,7 +572,7 @@ def submit_handover(incoming_user, items=None, notes=None):
 	shift = _my_shift(user)
 	farm, post = _where(user, shift)
 	if not farm:
-		frappe.throw(_("You are not on a farm's roster now, so there is no post to hand over."))
+		frappe.throw(_(NO_FARM))
 	if frappe.db.exists(HO, {"outgoing_user": user, "status": "Pending",
 			"handed_over_at": [">=", now_datetime() - timedelta(hours=12)]}):
 		frappe.throw(_("Your handover is already waiting for the next guard. Cancel it first to hand over to someone else."))

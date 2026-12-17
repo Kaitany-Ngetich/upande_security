@@ -32,13 +32,24 @@ class FakeMeta:
 
 
 def fake_get_all(doctype, filters=None, or_filters=None, fields=None, pluck=None, **kw):
+	if doctype == "Employee" and pluck:
+		return [e.user_id for e in EMPLOYEES]
 	if doctype == "Employee":
 		return [D(e) for e in EMPLOYEES]
 	if doctype == "Security Guard":
 		return [D(g) for g in GUARDS]
+	if doctype == "Has Role":
+		return ["wunlinked@x.com", "wforeign@other.com", "wchebet@x.com"]
+	if doctype == "User" and fields:
+		# Guard logins linked to no Employee / Security Guard record.
+		return [D(name="wunlinked@x.com", full_name="Winrose Unlinked"),
+			D(name="wforeign@other.com", full_name="Winter Foreign"),
+			D(name="wchebet@x.com", full_name="Winny Chebet Kiboi")]
 	if doctype == "User":
 		return [u for u in filters["name"][1] if u != "woff@x.com"]
 	if doctype == "User Permission":
+		if fields:  # Farm / Company permissions of one unlinked login: none
+			return []
 		# Winfred (contract guard, no farm on record) is allowed on Lokitela.
 		return [u for u in filters["user"][1] if u == "wcontract@x.com"]
 	return []
@@ -46,6 +57,7 @@ def fake_get_all(doctype, filters=None, or_filters=None, fields=None, pluck=None
 
 class TestSearchHandoverGuards(unittest.TestCase):
 	def search(self, query, farm="Lokitela"):
+		frappe.flags.pop("handover_domains", None)
 		with (
 			patch.object(ob, "require_feature"),
 			patch.object(ob, "_my_shift", return_value=None),
@@ -64,13 +76,20 @@ class TestSearchHandoverGuards(unittest.TestCase):
 		res = self.search("win")
 		self.assertEqual(
 			[(r["user"], r["same_farm"]) for r in res],
-			[("wcontract@x.com", True), ("wchebet@x.com", True), ("wvale@x.com", False)],
+			[("wcontract@x.com", True), ("wchebet@x.com", True), ("wvale@x.com", False), ("wunlinked@x.com", False)],
 		)
 
 	def test_permission_on_farm_counts_as_same_farm(self):
 		res = {r["user"]: r for r in self.search("win")}
 		self.assertEqual(res["wcontract@x.com"]["farm"], "Lokitela")
 		self.assertEqual(res["wvale@x.com"]["farm"], "Vale")
+
+	def test_unlinked_guard_login_found_within_company_domain_only(self):
+		res = {r["user"]: r for r in self.search("win")}
+		self.assertEqual(res["wunlinked@x.com"]["designation"], "Guard")
+		self.assertNotIn("wforeign@other.com", res)
+		# A login with an Employee record keeps its Employee details.
+		self.assertEqual(res["wchebet@x.com"]["ref"], "500206")
 
 	def test_left_guard_is_skipped(self):
 		self.assertNotIn("wleft@x.com", [r["user"] for r in self.search("win")])
