@@ -6,7 +6,7 @@
  "engine": "InnoDB",
  "istable": 1,
  "links": [],
- "modified": "2026-10-26 22:00:00.000000",
+ "modified": "2026-12-16 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Incident Notify Person",
@@ -58,6 +58,14 @@
    "read_only": 1,
    "in_list_view": 1,
    "columns": 2
+  },
+  {
+   "default": "0",
+   "fieldname": "from_alert_list",
+   "fieldtype": "Check",
+   "label": "From Alert List",
+   "description": "Added from Security Ops Settings > Who Gets Incident Alerts: always gets an email and an SMS.",
+   "read_only": 1
   }
  ],
  "field_order": [
@@ -65,6 +73,7 @@
   "employee_name",
   "user",
   "notified_at",
-  "notified_via"
+  "notified_via",
+  "from_alert_list"
  ]
 }
