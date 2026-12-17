@@ -51,6 +51,10 @@ HANDOVER_BEFORE = timedelta(hours=2)
 HANDOVER_AFTER = timedelta(hours=4)
 REVIEW_ROLES = {"System Manager", "Security Head"}
 GUARD_ROLES = ("Gate Guard", "Security Guard")
+# A Security Head hands their duty (all their farms) to the next Security Head.
+HEAD_ROLE = "Security Head"
+HEAD_TYPE = "Security Head"
+HEAD_POST = "Security Head duty"
 # Guards need not be on the roster: their linked farm, or the farm they chose
 # on the Gate screen (sent as checking_farm), is enough.
 NO_FARM = "We can't tell which farm you are at. Choose your farm on the Gate screen, then try again."
@@ -475,6 +479,8 @@ def _handover_row(h, with_items=False):
 	row = {
 		"name": h.name,
 		"status": h.status,
+		"handover_type": h.get("handover_type") or "Post",
+		"farms": [f for f in (h.get("farms") or "").split("\n") if f],
 		"farm": h.farm,
 		"post": h.post or "",
 		"handed_over_at": str(h.handed_over_at) if h.handed_over_at else None,
@@ -618,6 +624,183 @@ def submit_handover(incoming_user, items=None, notes=None, post=None):
 	return _handover_row(h, True)
 
 
+# --- Security Head to Security Head -------------------------------------------
+
+
+def _is_head(user):
+	return bool(frappe.db.exists("Has Role", {"parent": user, "parenttype": "User", "role": HEAD_ROLE}))
+
+
+def _head_farms(user):
+	"""The farms a Security Head covers (all farms when unrestricted)."""
+	farms = _review_farms(user)
+	if farms is None:
+		farms = frappe.get_all("Farm", pluck="name", order_by="name asc")
+	return sorted(farms)
+
+
+def _require_head(user):
+	if not _is_head(user):
+		frappe.throw(_("Only a Security Head can hand over Security Head duty."), frappe.PermissionError)
+
+
+def _head_since(user):
+	"""Start of the head's duty: when they last took it over (accepted head
+	handover to them), else the last 24 hours."""
+	last = frappe.get_all(HO, filters={"incoming_user": user, "handover_type": HEAD_TYPE, "status": "Accepted",
+		"responded_at": [">=", now_datetime() - timedelta(days=7)]}, pluck="responded_at", order_by="responded_at desc",
+		limit=1)
+	return last[0] if last else now_datetime() - timedelta(hours=24)
+
+
+def _head_summary(farms, since):
+	"""Per farm: visitors and people still inside, open incidents, guard
+	handovers pending or disputed since the head's duty began."""
+	from upande_security.api.security_api import _VISIT_FARM_SQL
+
+	rows, open_incidents = [], []
+	for f in farms:
+		visitors = frappe.db.sql(
+			"SELECT COUNT(*) FROM `tabAppointment` a WHERE a.workflow_state = 'Visitor Checked In' AND "
+			+ _VISIT_FARM_SQL.format(a="a") + " = %s", (f,))[0][0]
+		inside = frappe.db.count("Gate Movement", [["farm", "=", f], ["movement_date", ">=", frappe.utils.add_days(frappe.utils.nowdate(), -1)],
+			["time_in", "is", "set"], ["time_out", "is", "not set"]])
+		incidents = frappe.get_all("Incident Report", filters={"farm": f, "status": ["in", ["Open", "In Progress"]]},
+			fields=["name", "nature_of_incident", "severity", "status"], order_by="creation desc", limit_page_length=20)
+		guard_ho = frappe.get_all(HO, filters=[["farm", "=", f], ["handover_type", "!=", HEAD_TYPE],
+			["status", "in", ["Pending", "Disputed"]], ["handed_over_at", ">=", since]], pluck="status")
+		row = {"farm": f, "visitors_inside": cint(visitors), "still_inside": cint(inside), "open_incidents": len(incidents),
+			"pending_handovers": guard_ho.count("Pending"), "disputed_handovers": guard_ho.count("Disputed")}
+		if any(v for k, v in row.items() if k != "farm"):
+			rows.append(row)
+		open_incidents += [{"name": i.name, "farm": f, "what": i.nature_of_incident or "Incident",
+			"severity": i.severity or "", "status": i.status or ""} for i in incidents]
+	rows.sort(key=lambda r: (-r["disputed_handovers"], -r["open_incidents"], r["farm"]))
+	return {"farms": rows, "farms_covered": len(farms), "open_incidents": open_incidents[:50]}
+
+
+def _head_summary_text(s):
+	lines = [f"Farms covered: {s['farms_covered']}"]
+	for r in s["farms"]:
+		bits = []
+		if r["open_incidents"]:
+			bits.append(f"{r['open_incidents']} open incident(s)")
+		if r["disputed_handovers"]:
+			bits.append(f"{r['disputed_handovers']} disputed handover(s)")
+		if r["pending_handovers"]:
+			bits.append(f"{r['pending_handovers']} handover(s) not yet accepted")
+		if r["visitors_inside"]:
+			bits.append(f"{r['visitors_inside']} visitor(s) inside")
+		if r["still_inside"]:
+			bits.append(f"{r['still_inside']} staff/others signed in")
+		lines.append(f"{r['farm']}: " + ", ".join(bits))
+	if s["open_incidents"]:
+		lines.append("Open incidents: " + "; ".join(f"{i['name']} {i['what']} at {i['farm']} ({i['status']})"
+			for i in s["open_incidents"][:15]))
+	return "\n".join(lines)
+
+
+def _head_equipment(farms):
+	"""Items listed for the post "Security Head" in Security Ops Settings."""
+	rows = frappe.get_all("Security Post Equipment",
+		filters={"parent": "Security Ops Settings", "parenttype": "Security Ops Settings", "farm": ["in", farms or [""]]},
+		fields=["post", "item", "qty"], order_by="idx asc")
+	out, seen = [], set()
+	for r in rows:
+		if (r.post or "").strip().lower() != "security head" or r.item in seen:
+			continue
+		seen.add(r.item)
+		out.append({"item": r.item, "expected_qty": cint(r.qty) or 1})
+	return out
+
+
+def _head_candidates(user, farms):
+	"""Other Security Heads, those covering the same farms first."""
+	from upande_security.api.watchlist import _security_heads
+
+	mine = set(farms)
+	out = []
+	for u in _security_heads():
+		if u == user:
+			continue
+		theirs = _review_farms(u)
+		covers = mine if theirs is None else mine & set(theirs)
+		if not covers:
+			continue
+		out.append({"user": u, "name": _name(u), "shared": len(covers),
+			"farms": "All farms" if theirs is None else ", ".join(sorted(theirs)[:6]) + ("..." if len(theirs) > 6 else "")})
+	out.sort(key=lambda c: (-c["shared"], c["name"].lower()))
+	return out
+
+
+def _pending_mine(user):
+	return frappe.db.get_value(HO, {"outgoing_user": user, "status": "Pending",
+		"handed_over_at": [">=", now_datetime() - timedelta(hours=12)]}, "name")
+
+
+@frappe.whitelist()
+def prepare_head_handover():
+	"""The Security Head's Hand Over Duty screen, pre-filled."""
+	require_feature(FEATURE)
+	user = frappe.session.user
+	_require_head(user)
+	farms = _head_farms(user)
+	since = _head_since(user)
+	pending = _pending_mine(user)
+	return {
+		"farms": farms,
+		"since": str(since),
+		"equipment": _head_equipment(farms),
+		"summary": _head_summary(farms, since),
+		"candidates": _head_candidates(user, farms),
+		"pending": _handover_row(frappe.get_doc(HO, pending), True) if pending else None,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def submit_head_handover(incoming_user, items=None, notes=None):
+	"""A Security Head hands their duty over to another Security Head."""
+	require_feature(FEATURE)
+	user = frappe.session.user
+	_require_head(user)
+	if not incoming_user or incoming_user == user or not frappe.db.get_value("User", incoming_user, "enabled") \
+			or not _is_head(incoming_user):
+		frappe.throw(_("Choose the Security Head taking over."))
+	farms = _head_farms(user)
+	if not farms:
+		frappe.throw(_("You cover no farms, so there is no duty to hand over."))
+	if _pending_mine(user):
+		frappe.throw(_("Your handover is already waiting. Cancel it first to hand over to someone else."))
+	since = _head_since(user)
+	summary = _head_summary(farms, since)
+	parsed = _parse_items(items)
+	h = frappe.get_doc({
+		"doctype": HO,
+		"handover_type": HEAD_TYPE,
+		"status": "Pending",
+		"farm": farms[0],
+		"farms": "\n".join(farms),
+		"post": HEAD_POST,
+		"handed_over_at": now_datetime(),
+		"outgoing_user": user,
+		"outgoing_name": _name(user),
+		"incoming_user": incoming_user,
+		"incoming_name": _name(incoming_user),
+		"notes": (notes or "").strip()[:4000],
+		"summary": _head_summary_text(summary),
+		"summary_json": json.dumps(summary),
+		"shift_start": since,
+		"items": parsed,
+	})
+	h.flags.ignore_links = True
+	h.insert(ignore_permissions=True)
+	_push(incoming_user, "Security Head handover waiting",
+		f"{h.outgoing_name} has handed Security Head duty over to you. Check and accept it.",
+		{"type": "shift_handover", "name": h.name})
+	_note(incoming_user, f"Security Head handover from {h.outgoing_name} waiting for you", h.summary, h.name)
+	return _handover_row(h, True)
+
+
 @frappe.whitelist(methods=["POST"])
 def cancel_handover(name):
 	"""The outgoing guard withdraws a handover nobody has taken yet."""
@@ -626,8 +809,9 @@ def cancel_handover(name):
 	if h.outgoing_user != frappe.session.user or h.status != "Pending":
 		frappe.throw(_("Only your own handover that is still waiting can be cancelled."))
 	h.db_set("status", "Cancelled")
-	_add_entry(h.outgoing_user, h.farm, h.post, "Handover", f"Handover to {h.incoming_name} cancelled.",
-		h.outgoing_shift, handover=h.name)
+	if h.get("handover_type") != HEAD_TYPE:
+		_add_entry(h.outgoing_user, h.farm, h.post, "Handover", f"Handover to {h.incoming_name} cancelled.",
+			h.outgoing_shift, handover=h.name)
 	return _handover_row(h)
 
 
@@ -698,6 +882,11 @@ def respond_handover(name, accept, items=None, note=None):
 	h.response_note = note or (("Not received: " + ", ".join(short)) if short else "")
 	h.flags.ignore_links = True
 	h.save(ignore_permissions=True)
+	if h.get("handover_type") == HEAD_TYPE:
+		what = "Security Head duty taken over" if h.status == "Accepted" else "Security Head handover disputed"
+		text = f"{what}." + (f" Not received: {', '.join(short)}." if short else "") + (f" {note}" if note else "")
+		_push(h.outgoing_user, f"Handover {h.status.lower()}", f"{h.incoming_name}: {text}", {"type": "shift_handover", "name": h.name})
+		return _handover_row(h, True)
 	shift = _my_shift(user)
 	if h.status == "Accepted":
 		text = f"Post taken over from {h.outgoing_name}. Everything received." + (f" {note}" if note else "")
