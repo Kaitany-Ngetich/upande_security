@@ -375,6 +375,8 @@ scheduler_events = {
     "daily": [
         # CCTV retention (CCTV Settings > Retention).
         "upande_security.cctv.tasks.purge_old_records",
+        # Gate app debug logs older than 30 days (api/app_devices.py).
+        "upande_security.api.app_devices.purge_app_debug_logs",
         # Pulls today's on-duty guards from HR's own roster (Shift Type +
         # Shift Assignment) into Security Guard Shift Assignment, so
         # Security never re-plans what HR already scheduled and never

@@ -282,3 +282,92 @@ def _push(names):
 		"needs_new_install": len([r for r in targets if r.update_status == "Needs New Install"]),
 		"error": result.get("error"),
 	}
+
+
+_DEBUG_KINDS = ("timeout", "no_response", "server_error", "http_error", "slow")
+_DEBUG_MAX_PER_CALL = 200
+_DEBUG_KEEP_DAYS = 30
+
+
+@frappe.whitelist(methods=["POST"])
+def report_app_debug_log(entries=None, app_version=None, update_id=None, device_model=None, os_version=None, platform=None, manual=None):
+	"""The gate app's failed and slow requests (lib/services/debugLog.ts), sent
+	when it is back online. Saved as App Debug Log rows for the calling login.
+	Returns {"saved": n}; never raises into the app."""
+	try:
+		try:
+			rows = frappe.parse_json(entries) if isinstance(entries, str) else (entries or [])
+		except Exception:
+			rows = None
+		if not isinstance(rows, list):
+			return {"saved": 0}
+		user = frappe.session.user
+		guard_name = None
+		try:
+			guard_name = _resolve_calling_guard()[2]
+		except Exception:
+			pass
+		common = {
+			"user": user,
+			"guard_name": (guard_name or "")[:140],
+			"device_model": (device_model or "")[:140],
+			"os_version": (os_version or "")[:140],
+			"app_version": (app_version or "")[:140],
+			"update_id": (update_id or "")[:140],
+			"received_at": frappe.utils.now_datetime(),
+		}
+		saved = 0
+		for e in rows[:_DEBUG_MAX_PER_CALL]:
+			if not isinstance(e, dict):
+				continue
+			kind = e.get("kind") if e.get("kind") in _DEBUG_KINDS else "no_response"
+			internet = {1: "Yes", 0: "No"}.get(_int(e.get("internet"), -1), "Unknown")
+			doc = frappe.new_doc("App Debug Log")
+			doc.update(common)
+			doc.update(
+				{
+					"occurred_at": _from_epoch_ms(e.get("at")),
+					"last_at": _from_epoch_ms(e.get("last_at") or e.get("at")),
+					"count": max(1, _int(e.get("count"), 1)),
+					"kind": kind,
+					"method": str(e.get("method") or "")[:10],
+					"path": str(e.get("path") or "")[:200],
+					"status_code": _int(e.get("status"), 0),
+					"error_code": str(e.get("code") or "")[:140],
+					"duration_ms": max(0, _int(e.get("duration_ms"), 0)),
+					"network": str(e.get("network") or "")[:140],
+					"internet_reachable": internet,
+					"message": str(e.get("message") or "")[:500],
+				}
+			)
+			doc.insert(ignore_permissions=True)
+			saved += 1
+		frappe.db.commit()
+		return {"saved": saved}
+	except Exception as e:
+		frappe.log_error("report_app_debug_log", frappe.get_traceback())
+		return {"error": str(e)}
+
+
+def _int(value, default):
+	try:
+		return int(value)
+	except (TypeError, ValueError):
+		return default
+
+
+def _from_epoch_ms(value):
+	"""A phone's epoch milliseconds as a site-time datetime; now if unreadable."""
+	from datetime import datetime, timezone
+
+	try:
+		utc = datetime.fromtimestamp(int(value) / 1000, tz=timezone.utc)
+		return frappe.utils.convert_utc_to_system_timezone(utc.replace(tzinfo=None)).replace(tzinfo=None)
+	except Exception:
+		return frappe.utils.now_datetime()
+
+
+def purge_app_debug_logs():
+	"""Daily: keep App Debug Log to the last 30 days."""
+	cutoff = frappe.utils.add_days(frappe.utils.now_datetime(), -_DEBUG_KEEP_DAYS)
+	frappe.db.delete("App Debug Log", {"occurred_at": ("<", cutoff)})

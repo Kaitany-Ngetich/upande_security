@@ -1,0 +1,207 @@
+{
+ "actions": [],
+ "autoname": "hash",
+ "creation": "2026-12-16 13:30:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "occurred_at",
+  "kind",
+  "count",
+  "last_at",
+  "method",
+  "path",
+  "status_code",
+  "error_code",
+  "duration_ms",
+  "column_break_net",
+  "network",
+  "internet_reachable",
+  "message",
+  "section_device",
+  "user",
+  "guard_name",
+  "device_model",
+  "column_break_dev",
+  "app_version",
+  "update_id",
+  "os_version",
+  "received_at"
+ ],
+ "fields": [
+  {
+   "fieldname": "occurred_at",
+   "fieldtype": "Datetime",
+   "label": "Occurred At",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "read_only": 1,
+   "options": "timeout\nno_response\nserver_error\nhttp_error\nslow",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "count",
+   "fieldtype": "Int",
+   "label": "Times",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "The same failure on the same call within a minute is counted on one row."
+  },
+  {
+   "fieldname": "last_at",
+   "fieldtype": "Datetime",
+   "label": "Last Time",
+   "read_only": 1
+  },
+  {
+   "fieldname": "method",
+   "fieldtype": "Data",
+   "label": "HTTP Method",
+   "read_only": 1
+  },
+  {
+   "fieldname": "path",
+   "fieldtype": "Data",
+   "label": "Call",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "length": 200
+  },
+  {
+   "fieldname": "status_code",
+   "fieldtype": "Int",
+   "label": "HTTP Status",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "duration_ms",
+   "fieldtype": "Int",
+   "label": "Waited (ms)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_net",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "network",
+   "fieldtype": "Data",
+   "label": "Phone Network",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "wifi, cellular, none or unknown when it happened"
+  },
+  {
+   "fieldname": "internet_reachable",
+   "fieldtype": "Select",
+   "label": "Internet Reachable",
+   "read_only": 1,
+   "options": "Yes\nNo\nUnknown"
+  },
+  {
+   "fieldname": "message",
+   "fieldtype": "Small Text",
+   "label": "Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_device",
+   "fieldtype": "Section Break",
+   "label": "Who and Which Phone"
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "read_only": 1,
+   "options": "User",
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "guard_name",
+   "fieldtype": "Data",
+   "label": "Guard",
+   "read_only": 1
+  },
+  {
+   "fieldname": "device_model",
+   "fieldtype": "Data",
+   "label": "Phone Model",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_dev",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "app_version",
+   "fieldtype": "Data",
+   "label": "App Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "update_id",
+   "fieldtype": "Data",
+   "label": "Update ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "os_version",
+   "fieldtype": "Data",
+   "label": "OS Version",
+   "read_only": 1
+  },
+  {
+   "fieldname": "received_at",
+   "fieldtype": "Datetime",
+   "label": "Received At",
+   "read_only": 1
+  }
+ ],
+ "in_create": 1,
+ "links": [],
+ "modified": "2026-12-16 13:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Security",
+ "name": "App Debug Log",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "delete": 1,
+   "export": 1,
+   "report": 1,
+   "print": 1
+  },
+  {
+   "role": "Security Head",
+   "read": 1,
+   "delete": 1,
+   "export": 1,
+   "report": 1,
+   "print": 1
+  }
+ ],
+ "sort_field": "occurred_at",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "path",
+ "description": "Requests from the gate app that got no answer, timed out, hit a server error or took over 10 seconds - sent back by the phones so a reported 'network error' can be traced."
+}
