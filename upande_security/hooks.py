@@ -278,7 +278,12 @@ doc_events = {
 		"after_insert": "upande_security.cctv.guard_match.on_guard_position",
 	},
 	"Incident Report": {
-		"before_insert": "upande_security.api.scoping.stamp_incident_report_farm",
+		"before_insert": [
+			"upande_security.api.scoping.stamp_incident_report_farm",
+			# Adds Security Ops Settings > Who Gets Incident Alerts to Notify
+			# (api/incident_notify.py); notify_people below tells them.
+			"upande_security.api.incident_notify.add_alert_recipients",
+		],
 		# Writes the Occurrence Book entry for it (api/occurrence_book.py).
 		"after_insert": "upande_security.api.occurrence_book.on_incident_insert",
 		# Logs watched people named on it, and closes watchlist entries whose
@@ -370,6 +375,8 @@ scheduler_events = {
     "daily": [
         # CCTV retention (CCTV Settings > Retention).
         "upande_security.cctv.tasks.purge_old_records",
+        # Gate app debug logs older than 30 days (api/app_devices.py).
+        "upande_security.api.app_devices.purge_app_debug_logs",
         # Pulls today's on-duty guards from HR's own roster (Shift Type +
         # Shift Assignment) into Security Guard Shift Assignment, so
         # Security never re-plans what HR already scheduled and never

@@ -1,0 +1,61 @@
+{
+ "actions": [],
+ "creation": "2026-12-16 09:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-16 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Upande Security",
+ "name": "Incident Alert Recipient",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "options": "Employee",
+   "label": "Employee",
+   "reqd": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "fetch_from": "employee.employee_name",
+   "read_only": 1,
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "incident_type",
+   "fieldtype": "Link",
+   "options": "Incident Category",
+   "label": "Incident Type",
+   "description": "Leave blank for every type. For several types, add a row for each.",
+   "in_list_view": 1,
+   "columns": 3
+  },
+  {
+   "default": "1",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "in_list_view": 1,
+   "columns": 1
+  }
+ ],
+ "field_order": [
+  "employee",
+  "employee_name",
+  "incident_type",
+  "enabled"
+ ]
+}

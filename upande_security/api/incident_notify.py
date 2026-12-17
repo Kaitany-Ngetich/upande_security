@@ -14,6 +14,11 @@ responsible person, their supervisor - and each of them gets, once:
 - and, only when none of those could reach them (no login, no email - most
   guards and farm workers), an SMS to the mobile on their Employee record.
 
+People on Security Ops Settings > Who Gets Incident Alerts are added to
+Notify on every new report of their type (add_alert_recipients) and always
+get the SMS as well as the email. Anonymous reports never name the reporter
+in any message.
+
 The account is the one linked on the Employee, else an enabled user with
 exactly the employee's name - many people have a login nobody linked to
 their Employee record. A name shared by several users matches none of them:
@@ -30,6 +35,31 @@ import frappe
 from upande_security.api.notifications import _resolve_owner_push_token, _send_expo_push
 
 
+def add_alert_recipients(doc, method=None):
+	"""Incident Report before_insert: put everyone on Security Ops Settings >
+	Who Gets Incident Alerts whose row matches this incident's type (blank =
+	every type) on its Notify table, flagged so notify_people always emails
+	and texts them. Someone the reporter already picked keeps their row and
+	gets the flag. Never stops the report from saving."""
+	try:
+		rows = frappe.get_single("Security Ops Settings").get("incident_alert_recipients") or []
+		kind = doc.nature_of_incident
+		wanted = []
+		for r in rows:
+			if r.enabled and r.employee and (not r.incident_type or r.incident_type == kind) and r.employee not in wanted:
+				wanted.append(r.employee)
+		if not wanted:
+			return
+		picked = {row.employee: row for row in doc.get("notify_persons") or []}
+		for emp in wanted:
+			if emp in picked:
+				picked[emp].from_alert_list = 1
+			else:
+				doc.append("notify_persons", {"employee": emp, "from_alert_list": 1})
+	except Exception:
+		frappe.log_error("Incident alert list", frappe.get_traceback())
+
+
 def notify_people(doc, method=None):
 	"""Incident Report on_update."""
 	pending = [row for row in doc.get("notify_persons") or [] if row.employee and not row.notified_at]
@@ -39,7 +69,7 @@ def notify_people(doc, method=None):
 	for row in pending:
 		user, note = _user_for(row.employee)
 		try:
-			via = _notify_one(doc, row.employee, user, subject, body)
+			via = _notify_one(doc, row.employee, user, subject, body, always_sms=row.get("from_alert_list"))
 		except Exception:
 			frappe.log_error("Incident notify " + doc.name + " -> " + row.employee, frappe.get_traceback())
 			via = []
@@ -83,13 +113,20 @@ def _user_for(employee):
 	return None, None
 
 
+def _reporter(doc):
+	"""Who to say reported it - never the person behind an anonymous report."""
+	if doc.get("is_anonymous"):
+		return "An anonymous reporter"
+	return doc.reporter_name or doc.reported_by or "Security"
+
+
 def _message(doc):
 	where = doc.location or doc.get("farm") or ""
 	subject = "Incident {0}: {1} ({2}){3}".format(
 		doc.name, doc.nature_of_incident or "Incident", doc.severity or "", " at " + where if where else ""
 	)
 	body = "{0} reported {1}{2}.".format(
-		doc.reporter_name or doc.reported_by or "Security",
+		_reporter(doc),
 		(doc.nature_of_incident or "an incident").lower(),
 		" at " + where if where else "",
 	)
@@ -113,7 +150,7 @@ def _email_html(doc):
 		banner_title=nature + (" at " + where if where else ""),
 		banner_chip=doc.get("status"),
 		intro="{0} reported {1}{2}. You were named to be told about it.".format(
-			doc.reporter_name or doc.reported_by or "Security", nature.lower(), " at " + where if where else ""
+			_reporter(doc), nature.lower(), " at " + where if where else ""
 		),
 		rows_title="Incident Details",
 		rows=[
@@ -122,7 +159,7 @@ def _email_html(doc):
 			("Where", where),
 			("Farm", doc.get("farm")),
 			("When", frappe.utils.format_datetime(doc.get("incident_datetime")) if doc.get("incident_datetime") else None),
-			("Reported by", doc.reporter_name or doc.reported_by),
+			("Reported by", _reporter(doc)),
 			{"label": "Status", "value": doc.get("status"), "pill": True},
 		],
 		note_label="What happened",
@@ -134,8 +171,10 @@ def _email_html(doc):
 	)
 
 
-def _notify_one(doc, employee, user, subject, body):
-	"""Returns the channels that went out. user: the account from _user_for."""
+def _notify_one(doc, employee, user, subject, body, always_sms=False):
+	"""Returns the channels that went out. user: the account from _user_for.
+	always_sms: text them even when the ERP, app or email reached them
+	(people on the incident alert list)."""
 	emp = frappe.db.get_value(
 		"Employee", employee, ["prefered_email", "company_email", "personal_email"], as_dict=True
 	) or {}
@@ -154,7 +193,9 @@ def _notify_one(doc, employee, user, subject, body):
 				"document_name": doc.name,
 				"subject": subject,
 				"email_content": body,
-				"from_user": doc.reported_by if doc.reported_by and frappe.db.exists("User", doc.reported_by) else None,
+				"from_user": doc.reported_by
+				if doc.reported_by and not doc.get("is_anonymous") and frappe.db.exists("User", doc.reported_by)
+				else None,
 			}
 		)
 		log.insert(ignore_permissions=True)
@@ -187,7 +228,7 @@ def _notify_one(doc, employee, user, subject, body):
 			reference_name=doc.name,
 		)
 		via.append("Email")
-	if not via:
+	if always_sms or not via:
 		mobile = _mobile(employee)
 		if mobile and frappe.db.get_single_value("SMS Settings", "sms_gateway_url"):
 			# After the commit and off the request: a gateway call per person
@@ -227,7 +268,7 @@ def _sms_text(doc):
 		doc.nature_of_incident or "Incident",
 		doc.severity or "",
 		" at " + where if where else "",
-		doc.reporter_name or "Security",
+		"anonymous" if doc.get("is_anonymous") else (doc.reporter_name or "Security"),
 	)
 	return text[:160]
 

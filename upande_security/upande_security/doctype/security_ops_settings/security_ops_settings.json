@@ -118,6 +118,8 @@
   "staff_summary_time",
   "staff_summary_sent_on",
   "gate_sms_recipients",
+  "incident_alerts_section",
+  "incident_alert_recipients",
   "nearby_alert_section",
   "nearby_guard_alert_radius_m",
   "nearby_alert_col",
@@ -849,6 +851,18 @@
    "label": "Who Gets Gate SMS"
   },
   {
+   "fieldname": "incident_alerts_section",
+   "fieldtype": "Section Break",
+   "label": "Incident Alerts",
+   "description": "Everyone below gets an email and an SMS about each new incident report of their type (plus an ERP and app notification when they have a login). They are added to the incident's Notify table, which shows when and how each was told. Anonymous reports never name the reporter."
+  },
+  {
+   "fieldname": "incident_alert_recipients",
+   "fieldtype": "Table",
+   "options": "Incident Alert Recipient",
+   "label": "Who Gets Incident Alerts"
+  },
+  {
    "fieldname": "nearby_alert_section",
    "fieldtype": "Section Break",
    "label": "Nearby-Guard SOS Alert"
@@ -1126,7 +1140,7 @@
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-15 10:00:00.000000",
+ "modified": "2026-12-16 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "Upande Security",
  "name": "Security Ops Settings",
