@@ -361,6 +361,71 @@ def _candidates(user, shift, farm, post):
 	return out
 
 
+@frappe.whitelist()
+def search_handover_guards(query=None):
+	"""People the outgoing guard can hand over to when the roster lists nobody,
+	or not the person actually taking over - farms like Endebess, Lokitela,
+	Vale and Saboti run without a roster. Searched by name, employee number or
+	login; only people with an enabled login (they accept on their phone),
+	within the farm's company, the caller's own farm first."""
+	require_feature(FEATURE)
+	user = frappe.session.user
+	q = (query or "").strip()
+	if len(q) < 2:
+		return []
+	farm, _post = _where(user, _my_shift(user))
+	if not farm:
+		frappe.throw(_("You are not on a farm's roster now, so there is no post to hand over."))
+	company = frappe.db.get_value("Farm", farm, "company") if frappe.get_meta("Farm").has_field("company") else None
+	like = f"%{q}%"
+	found = {}
+
+	emp_farm = frappe.get_meta("Employee").has_field("custom_farm")
+	filters = {"status": "Active", "user_id": ["is", "set"]}
+	if company:
+		filters["company"] = company
+	for e in frappe.get_all(
+		"Employee",
+		filters=filters,
+		or_filters=[["employee_name", "like", like], ["name", "like", like], ["user_id", "like", like]],
+		fields=["name", "employee_name", "user_id", "designation"] + (["custom_farm"] if emp_farm else []),
+		limit_page_length=50,
+	):
+		found.setdefault(e.user_id, {"name": e.employee_name or e.name, "ref": e.name,
+			"designation": e.designation or "", "farm": e.get("custom_farm") or ""})
+
+	filters = {"user": ["is", "set"]}
+	if company:
+		filters["company"] = company
+	for g in frappe.get_all(
+		"Security Guard",
+		filters=filters,
+		or_filters=[["full_name", "like", like], ["name", "like", like], ["user", "like", like]],
+		fields=["name", "full_name", "user", "farm", "status"],
+		limit_page_length=50,
+	):
+		if g.status and g.status != "Active":
+			continue
+		found.setdefault(g.user, {"name": g.full_name or g.name, "ref": g.name, "designation": "Security Guard",
+			"farm": g.farm or ""})
+
+	found.pop(user, None)
+	if not found:
+		return []
+	enabled = set(frappe.get_all("User", filters={"name": ["in", list(found)], "enabled": 1}, pluck="name"))
+	at_farm = set(frappe.get_all("User Permission", filters={"user": ["in", list(found)], "allow": "Farm",
+		"for_value": farm}, pluck="user"))
+	out = []
+	for login, p in found.items():
+		if login not in enabled:
+			continue
+		same = p["farm"] == farm or login in at_farm
+		out.append({"user": login, "name": p["name"], "ref": p["ref"], "designation": p["designation"],
+			"farm": farm if same else p["farm"], "same_farm": same})
+	out.sort(key=lambda c: (not c["same_farm"], c["name"].lower()))
+	return out[:20]
+
+
 def _handover_row(h, with_items=False):
 	row = {
 		"name": h.name,
