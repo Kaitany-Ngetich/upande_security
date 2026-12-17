@@ -77,8 +77,9 @@ def _resolve_checking_farm(current_user, linked_only=False):
 	"""Which farm's gate the CALLING guard is physically stationed at -
 	same resolution order as issue_visitor_badge.py / get_security_head_
 	contact.py: Employee linked to this login first, then Security Guard
-	matched by full name (Security Guard has no user_id field), then -
-	unless linked_only - the farm the guard chose in the app
+	matched by full name (Security Guard has no user_id field), then the
+	login's single Farm User Permission, then - unless linked_only - the farm
+	the guard chose in the app
 	(gate_movement.requested_farm), for logins linked to no farm at all.
 
 	Today's roster shift comes first: guards are moved between farms, so
@@ -99,11 +100,24 @@ def _resolve_checking_farm(current_user, linked_only=False):
 		guard_farm = frappe.db.get_value("Security Guard", filters, "farm")
 		if guard_farm:
 			return guard_farm
+	# A login linked to no Employee or Security Guard record (common for heads
+	# and guards on farms without a roster) may still be given exactly one Farm
+	# by User Permission - that is their farm.
+	permitted = _permitted_farm(current_user)
+	if permitted:
+		return permitted
 	if linked_only:
 		return None
 	from upande_security.api.gate_movement import requested_farm
 
 	return requested_farm()
+
+
+def _permitted_farm(user):
+	"""The one Farm this login is restricted to by User Permission, else None
+	(none, or several - then the guard chooses on the Gate screen)."""
+	farms = set(frappe.get_all("User Permission", filters={"user": user, "allow": "Farm"}, pluck="for_value"))
+	return farms.pop() if len(farms) == 1 else None
 
 
 def _parse_scan(reference):
