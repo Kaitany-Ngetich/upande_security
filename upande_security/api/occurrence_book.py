@@ -911,10 +911,12 @@ def handover_board(farm=None, date=None, status=None, limit=100):
 		frappe.throw(_("Not permitted."), frappe.PermissionError)
 	farms = _review_farms(user)
 	filters = []
+	or_filters = None
 	if farm:
 		if farms is not None and farm not in farms:
 			frappe.throw(_("Not permitted for this farm."), frappe.PermissionError)
-		filters.append(["farm", "=", farm])
+		# A Security Head handover covers several farms; it is filed under the first.
+		or_filters = [["farm", "=", farm], ["farms", "like", f"%{farm}%"]]
 	elif farms is not None:
 		if not farms:
 			return []
@@ -926,9 +928,12 @@ def handover_board(farm=None, date=None, status=None, limit=100):
 		filters.append(["handed_over_at", "between", [f"{day} 00:00:00", f"{day} 23:59:59"]])
 	else:
 		filters.append(["handed_over_at", ">=", now_datetime() - timedelta(days=2)])
-	names = frappe.get_all(HO, filters=filters, pluck="name", order_by="handed_over_at desc",
+	names = frappe.get_all(HO, filters=filters, or_filters=or_filters, pluck="name", order_by="handed_over_at desc",
 		limit_page_length=min(cint(limit) or 100, 300))
-	return [_handover_row(frappe.get_doc(HO, n)) for n in names]
+	rows = [_handover_row(frappe.get_doc(HO, n)) for n in names]
+	if farm:
+		rows = [r for r in rows if r.get("farm") == farm or farm in (r.get("farms") or [])]
+	return rows
 
 
 @frappe.whitelist(methods=["POST"])

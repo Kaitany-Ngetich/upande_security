@@ -1370,6 +1370,48 @@ def _group_counts(doctype, filters, field):
 		fields=[field, {"COUNT": "name", "as": "n"}], limit_page_length=0)}
 
 
+# --- staff & contractor gate movements (Gate Movement) -----------------------------
+
+GM = "Gate Movement"
+GM_PARTIES = ("Staff", "Contractor", "Driver", "Visitor")
+
+
+@frappe.whitelist()
+def staff_movements(from_date=None, to_date=None, company=None, farm=None, party_type=None, inside=None,
+		search=None, start=0, page_length=50):
+	"""Staff, contractors and drivers through the gate: time in / out, gates,
+	vehicle, who recorded it. inside=1 keeps only those not yet out."""
+	if not frappe.has_permission(GM, "read"):
+		frappe.throw(_("You do not have permission to view gate movements."), frappe.PermissionError)
+	today = frappe.utils.nowdate()
+	from_date = str(frappe.utils.getdate(from_date or today))
+	to_date = str(frappe.utils.getdate(to_date or today))
+	base = [["movement_date", "between", [from_date, to_date]]]
+	_farm_scope(base, company, farm)
+	if party_type in GM_PARTIES:
+		base.append(["party_type", "=", party_type])
+	base = _search_filter(GM, base, ["employee_name", "employee", "id_number", "phone", "vehicle_plate",
+		"sticker_owner_name", "contractor", "department"], search)
+	counts = {p: 0 for p in GM_PARTIES}
+	counts.update(_group_counts(GM, base, "party_type"))
+	still = base + [["time_in", "is", "set"], ["time_out", "is", "not set"]]
+	inside_count = len(frappe.get_list(GM, filters=still, pluck="name", limit_page_length=0))
+	filters = still if frappe.utils.cint(inside) else base
+	total, start, rows = _page(GM, filters, ["name", "party_type", "employee", "employee_name", "staff_category",
+		"department", "contractor", "id_number", "phone", "company", "farm", "movement_date", "time_in", "time_out",
+		"entry_gate", "exit_gate", "vehicle_plate", "sticker_owner_name", "recorded_by", "remarks", "appointment"],
+		"movement_date desc, time_in desc", start, page_length)
+	for r in rows:
+		if r.contractor and not r.employee_name:
+			r.employee_name = frappe.db.get_value("Supplier", r.contractor, "supplier_name") or r.contractor
+		r.recorded_by_name = frappe.utils.get_fullname(r.recorded_by) if r.recorded_by else None
+		for f in ("movement_date", "time_in", "time_out"):
+			if r.get(f) is not None:
+				r[f] = str(r[f])
+	return {"from_date": from_date, "to_date": to_date, "counts": counts, "inside": inside_count,
+		"total": total, "start": start, "rows": rows}
+
+
 # --- access alerts (Unauthorized Access Attempt) -------------------------------------
 
 UAA = "Unauthorized Access Attempt"
