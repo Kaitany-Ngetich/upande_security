@@ -5013,6 +5013,74 @@ def list_active_gates_for_farm(farm=None):
 # =============================================================================
 
 
+_PATROL_TAG_UNSAFE = re.compile(r"[^A-Z0-9-]")
+_PATROL_TAG_RE = re.compile(r"^(?:PAT-(?P<pat>.+)-\d{8}-\d{9}|DUTY-(?P<duty>.+)-\d{8})$")
+
+
+def _patrol_owner_user(patrol_tag):
+	"""The User who started a patrol, from its tag, else None.
+
+	The guard app names every patrol after the login that started it:
+	PAT-<email>-YYYYMMDD-HHMMSSmmm (a patrol) or DUTY-<email>-YYYYMMDD (on-duty
+	tracking), the email upper-cased with every character outside A-Z, 0-9 and
+	"-" turned into "-". Only an exact, unique match counts."""
+	m = _PATROL_TAG_RE.match(patrol_tag or "")
+	if not m:
+		return None
+	owner = m.group("pat") or m.group("duty")
+	# Every "-" in the tag may have been any character, so LIKE with "_" finds
+	# the candidates (the tag holds only A-Z, 0-9 and "-", nothing to escape)
+	# and the exact rule picks among them - portable, unlike a SQL regex.
+	candidates = frappe.db.sql(
+		"select name from `tabUser` where upper(name) like %s",
+		owner.replace("-", "_"),
+	)
+	matches = [r[0] for r in candidates if _PATROL_TAG_UNSAFE.sub("-", r[0].strip().upper()) == owner]
+	return matches[0] if len(matches) == 1 else None
+
+
+def _patrol_guard_identity(user, full_name=None):
+	"""(guard type, guard, farm) for a login: Employee by user_id, else
+	Security Guard by user, else Security Guard by full name (legacy, kept
+	until every guard has a User link). Farm comes from the guard's Active
+	shift, falling back to the farm on their own record - external guards
+	never have external_guard set on a shift, so without the fallback their
+	points had a blank farm and vanished from the Patrol Map's farm filter.
+	The guard is the full name or the user itself when neither record exists."""
+	if full_name is None:
+		full_name = frappe.db.get_value("User", user, "full_name") or ""
+	resolved_type, resolved_guard = "", ""
+	emp = frappe.db.get_value("Employee", {"user_id": user}, "name")
+	if emp:
+		resolved_type, resolved_guard = "Employee", emp
+	else:
+		sg = frappe.db.get_value("Security Guard", {"user": user}, "name")
+		if not sg and full_name:
+			sg = frappe.db.get_value("Security Guard", {"full_name": full_name}, "name")
+		if sg:
+			resolved_type, resolved_guard = "Security Guard", sg
+	if not resolved_guard:
+		return "", full_name or user, ""
+
+	resolved_farm = ""
+	try:
+		if resolved_type == "Employee":
+			resolved_farm = frappe.db.get_value(
+				"Security Guard Shift Assignment",
+				{"internal_guard": resolved_guard, "status": "Active"},
+				"farm",
+			) or frappe.db.get_value("Employee", resolved_guard, "custom_farm") or ""
+		else:
+			resolved_farm = frappe.db.get_value(
+				"Security Guard Shift Assignment",
+				{"external_guard": resolved_guard, "status": "Active"},
+				"farm",
+			) or frappe.db.get_value("Security Guard", resolved_guard, "farm") or ""
+	except Exception:
+		resolved_farm = ""
+	return resolved_type, resolved_guard, resolved_farm
+
+
 @frappe.whitelist()
 def submit_patrol_points():
 	"""Batch-insert Patrol GPS Log rows. Returns a LIST of per-point results.
@@ -5025,17 +5093,14 @@ def submit_patrol_points():
 	list-ness probe (`raw[0]`) is kept as-is, quirks included: a JSON string
 	body counts as a "list" and an empty list falls through to [raw].
 
-	Guard identity comes from the session user, never the payload: Employee by
-	user_id, else Security Guard by user, else Security Guard by full_name
-	(legacy, fragile, kept until every guard has a User link). The payload's
-	"guard" key is read but only ever used as a fallback that cannot trigger,
-	because resolved_guard always ends up non-empty.
-
-	Farm is resolved once per batch from the guard's Active shift, falling back
-	to the farm on their own master record. The fallback is NOT an edge case:
-	external guards (most patrol traffic) never have external_guard set on a
-	shift assignment, so without it every point had a blank farm and the Patrol
-	Map's farm filter made them vanish.
+	Each point is credited to the login that STARTED its patrol, named in the
+	patrol tag (see _patrol_owner_user), not to whoever is logged in: a guard
+	who patrolled offline may hand the shared phone over before uploading, and
+	the next guard's login then uploads the backlog - it used to be credited to
+	them. Only a tag that names no known user falls back to the session user.
+	The login becomes a guard and farm through _patrol_guard_identity, never
+	the payload: the payload's "guard" key is read but only ever used as a
+	fallback that cannot trigger, because the guard always ends up non-empty.
 
 	Duplicates (same patrol + captured_at) report success so the client can
 	clear its offline queue. Commit happens only if at least one row inserted;
@@ -5100,47 +5165,11 @@ def submit_patrol_points():
 		except Exception:
 			user_full = ""
 
-		resolved_type = ""
-		resolved_guard = ""
-		emp = frappe.db.get_value("Employee", {"user_id": current_user}, "name")
-		if emp:
-			resolved_type = "Employee"
-			resolved_guard = emp
-		else:
-			sg = frappe.db.get_value("Security Guard", {"user": current_user}, "name")
-			if not sg and user_full:
-				sg = frappe.db.get_value("Security Guard", {"full_name": user_full}, "name")
-			if sg:
-				resolved_type = "Security Guard"
-				resolved_guard = sg
-
-		if not resolved_guard:
-			resolved_guard = user_full or current_user
-
-		resolved_farm = ""
-		try:
-			if resolved_type == "Employee":
-				resolved_farm = frappe.db.get_value(
-					"Security Guard Shift Assignment",
-					{"internal_guard": resolved_guard, "status": "Active"},
-					"farm",
-				) or ""
-				if not resolved_farm:
-					resolved_farm = frappe.db.get_value(
-						"Employee", resolved_guard, "custom_farm"
-					) or ""
-			elif resolved_type == "Security Guard":
-				resolved_farm = frappe.db.get_value(
-					"Security Guard Shift Assignment",
-					{"external_guard": resolved_guard, "status": "Active"},
-					"farm",
-				) or ""
-				if not resolved_farm:
-					resolved_farm = frappe.db.get_value(
-						"Security Guard", resolved_guard, "farm"
-					) or ""
-		except Exception:
-			resolved_farm = ""
+		# Who the session is - used for a point whose patrol tag names nobody
+		# we know (see _patrol_owner_user).
+		session_identity = _patrol_guard_identity(current_user, user_full)
+		identities = {current_user: session_identity}
+		owners = {}
 
 		for entry in data_list:
 			try:
@@ -5187,6 +5216,17 @@ def submit_patrol_points():
 						}
 					)
 					continue
+
+				# Credit the guard who STARTED the patrol (named in its tag), not
+				# whoever is logged in now: a guard who patrolled offline hands the
+				# shared phone over, and the next guard's login uploads the backlog.
+				if patrol_tag not in owners:
+					owners[patrol_tag] = _patrol_owner_user(patrol_tag)
+				owner = owners[patrol_tag]
+				if owner and owner not in identities:
+					identities[owner] = _patrol_guard_identity(owner)
+				identity = identities[owner] if owner else session_identity
+				resolved_type, resolved_guard, resolved_farm = identity
 
 				guard = resolved_guard
 				if not guard:
