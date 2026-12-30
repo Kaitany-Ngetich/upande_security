@@ -4,7 +4,7 @@
  * Frappe shows one on every desk navigation; crossing between the desk and
  * this app is a full document load in both directions, and without a cover
  * that crossing is a flash of half-painted page. The markup and the styling
- * live in `www/security-dashboard-v2.html` so the cover is on screen in the first
+ * live in `www/security-dashboard.html` so the cover is on screen in the first
  * frame, before this bundle — or its stylesheet — has loaded. This module only
  * decides when it comes down.
  *

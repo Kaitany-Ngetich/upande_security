@@ -1,9 +1,11 @@
 # Copyright (c) 2026, Upande and contributors
 # For license information, please see license.txt
 
-"""Serve Security Dashboard v2 (the React frontend/) at /security-dashboard-v2.
+"""Serve the Security Dashboard (the React frontend/) at /security-dashboard.
 
-Runs beside the v1 Web Page at /security-dashboard until it replaces it.
+It replaced the v1 Web Page that used to hold this route (retired by
+patches/retire_security_dashboard_v1); /security-dashboard-v2, its address
+while the two ran side by side, redirects here (hooks.website_redirects).
 
 The bundle itself is built by ``frontend/`` (Vite) into
 ``upande_security/public/dist``; this page is the shell Frappe renders around
@@ -46,7 +48,7 @@ def _read_manifest():
 
 def get_context(context):
 	if frappe.session.user == "Guest":
-		frappe.local.flags.redirect_location = "/login?redirect-to=/security-dashboard-v2"
+		frappe.local.flags.redirect_location = "/login?redirect-to=/security-dashboard"
 		raise frappe.Redirect
 
 	context.no_cache = 1

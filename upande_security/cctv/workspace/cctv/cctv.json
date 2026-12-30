@@ -457,35 +457,35 @@
   {
    "type": "URL",
    "label": "Alert console",
-   "url": "/security-dashboard-v2#/cctv-alerts",
+   "url": "/security-dashboard#/cctv-alerts",
    "color": "Red",
    "doc_view": ""
   },
   {
    "type": "URL",
    "label": "Live view",
-   "url": "/security-dashboard-v2#/cctv-live",
+   "url": "/security-dashboard#/cctv-live",
    "color": "Blue",
    "doc_view": ""
   },
   {
    "type": "URL",
    "label": "Vehicles on site",
-   "url": "/security-dashboard-v2#/cctv-vehicles",
+   "url": "/security-dashboard#/cctv-vehicles",
    "color": "Green",
    "doc_view": ""
   },
   {
    "type": "URL",
    "label": "Plate review",
-   "url": "/security-dashboard-v2#/cctv-review",
+   "url": "/security-dashboard#/cctv-review",
    "color": "Orange",
    "doc_view": ""
   },
   {
    "type": "URL",
    "label": "Camera health",
-   "url": "/security-dashboard-v2#/cctv-health",
+   "url": "/security-dashboard#/cctv-health",
    "color": "Grey",
    "doc_view": ""
   },
@@ -499,14 +499,14 @@
   {
    "type": "URL",
    "label": "People on site",
-   "url": "/security-dashboard-v2#/cctv-presence",
+   "url": "/security-dashboard#/cctv-presence",
    "color": "Cyan",
    "doc_view": ""
   },
   {
    "type": "URL",
    "label": "Site map",
-   "url": "/security-dashboard-v2#/cctv-map",
+   "url": "/security-dashboard#/cctv-map",
    "color": "Yellow",
    "doc_view": ""
   }

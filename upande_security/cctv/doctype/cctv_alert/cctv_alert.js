@@ -11,7 +11,7 @@ frappe.ui.form.on("CCTV Alert", {
 	refresh(frm) {
 		if (frm.is_new()) return;
 		frm.add_custom_button(__("Play footage"), () =>
-			window.open(`/security-dashboard-v2#/cctv-alerts?alert=${encodeURIComponent(frm.doc.name)}`, "_blank"));
+			window.open(`/security-dashboard#/cctv-alerts?alert=${encodeURIComponent(frm.doc.name)}`, "_blank"));
 		if (!frm.doc.evidence_exported && frappe.user.has_role(["System Manager", "Security Head", "Security Manager", "CCTV Operator"])) {
 			frm.add_custom_button(__("Export evidence clip"), () =>
 				frappe.prompt([

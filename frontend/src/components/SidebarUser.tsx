@@ -20,7 +20,7 @@ export function initialsOf(name: string): string {
  * initials) beside their name and email.
  *
  * Everything it needs is already on the page — `window.SECURITY.bootstrap`,
- * written by www/security-dashboard-v2.html — so it costs no request. Collapsed to the
+ * written by www/security-dashboard.html — so it costs no request. Collapsed to the
  * icon rail the name and email hide and the avatar centres, which is why the
  * whole chip carries a `title`: the avatar alone does not say whose it is.
  */

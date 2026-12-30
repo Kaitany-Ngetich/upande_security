@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
  * Hash routing: `#/<view>`.
  *
  * A hash router because Frappe serves the app at one route
- * (/security-dashboard-v2); a path router would need a server-side catch-all.
+ * (/security-dashboard); a path router would need a server-side catch-all.
  */
 
 export const VIEWS = [

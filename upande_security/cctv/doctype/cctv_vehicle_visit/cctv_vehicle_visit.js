@@ -3,7 +3,7 @@ const VEH_API = "upande_security.cctv.vehicles";
 frappe.ui.form.on("CCTV Vehicle Visit", {
 	refresh(frm) {
 		if (frm.is_new()) return;
-		frm.add_custom_button(__("Vehicles board"), () => window.open("/security-dashboard-v2#/cctv-vehicles", "_blank"));
+		frm.add_custom_button(__("Vehicles board"), () => window.open("/security-dashboard#/cctv-vehicles", "_blank"));
 		if (!["On Premises", "Overstayed", "Exit Not Recorded"].includes(frm.doc.status)) return;
 		if (!frm.doc.guard_confirmed) {
 			frm.add_custom_button(__("Confirm"), () =>
