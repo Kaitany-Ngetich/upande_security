@@ -649,14 +649,15 @@ before_request = ["upande_security.api.gate_movement.check_on_shift"]
 
 # Website redirects
 # -----------------
-# The Security Dashboard V2 replaces V1: the old address (bookmarks, old links)
-# opens V2's Overview. Temporary (302) on purpose while operations move over -
-# browsers do not cache it, so V1 can come back by removing this. Once V2 is
-# confirmed, V1's Web Page ("security-dashboard" in the fixtures below) goes.
+# The Security Dashboard (the React app, www/security-dashboard.html) lives at
+# /security-dashboard, where the v1 Web Page used to be. /security-dashboard-v2
+# was its address while the two ran side by side; links and bookmarks to it
+# land here (the browser keeps the #/page part). Temporary (302) on purpose:
+# browsers do not cache it, so it is free to change later.
 website_redirects = [
 	{
-		"source": "/security-dashboard",
-		"target": "/security-dashboard-v2#/overview",
+		"source": "/security-dashboard-v2",
+		"target": "/security-dashboard",
 		"redirect_http_status": 302,
 	},
 ]
@@ -665,7 +666,7 @@ fixtures = [
     {
         "dt": "Web Page",
         "filters": [
-            ["route", "in", ["security-dashboard", "patrol-map", "patrol-playback", "visitor-received", "supplier-badge", "shift-schedule"]],
+            ["route", "in", ["patrol-map", "patrol-playback", "visitor-received", "supplier-badge", "shift-schedule"]],
         ],
     },
     {

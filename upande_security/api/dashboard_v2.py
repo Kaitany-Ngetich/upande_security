@@ -1,7 +1,7 @@
 # Copyright (c) 2026, Upande and contributors
 # For license information, please see license.txt
 
-"""Endpoints for Security Dashboard v2 (/security-dashboard-v2, frontend/).
+"""Endpoints for Security Dashboard v2 (/security-dashboard, frontend/).
 
 The dashboard does gate operations in place - approve, check in, check out,
 walk in - without opening the doctype. It adds no business rules of its own:

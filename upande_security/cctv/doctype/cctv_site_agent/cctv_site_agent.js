@@ -20,6 +20,6 @@ frappe.ui.form.on("CCTV Site Agent", {
 					message: `<p>${__("Put this next to docker-compose.yml on the site box. The API key/secret of {0} (CCTV Agent role only) go in <code>secrets/</code>.", [r.api_user || __("the agent's API user")])}</p><pre style="user-select:all">${frappe.utils.escape_html(r.yaml)}</pre>`,
 				});
 			}), __("Setup"));
-		frm.add_custom_button(__("Camera health"), () => window.open("/security-dashboard-v2#/cctv-health", "_blank"));
+		frm.add_custom_button(__("Camera health"), () => window.open("/security-dashboard#/cctv-health", "_blank"));
 	},
 });
