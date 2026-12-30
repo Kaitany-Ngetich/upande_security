@@ -647,6 +647,20 @@ before_request = ["upande_security.api.gate_movement.check_on_shift"]
 # List of apps whose translatable strings should be excluded from this app's translations.
 # ignore_translatable_strings_from = []
 
+# Website redirects
+# -----------------
+# The Security Dashboard V2 replaces V1: the old address (bookmarks, old links)
+# opens V2's Overview. Temporary (302) on purpose while operations move over -
+# browsers do not cache it, so V1 can come back by removing this. Once V2 is
+# confirmed, V1's Web Page ("security-dashboard" in the fixtures below) goes.
+website_redirects = [
+	{
+		"source": "/security-dashboard",
+		"target": "/security-dashboard-v2#/overview",
+		"redirect_http_status": 302,
+	},
+]
+
 fixtures = [
     {
         "dt": "Web Page",
