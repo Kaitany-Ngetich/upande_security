@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { History, Home, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Home, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -99,7 +99,7 @@ export function AppSidebar({
               Upande Security
             </span>
             <span className="mt-0.5 truncate text-[10px] font-medium uppercase tracking-[0.16em] text-[var(--sd-quiet)]">
-              Dashboard v2
+              Security Dashboard
             </span>
           </div>
         </div>
@@ -208,14 +208,6 @@ export function AppSidebar({
               <a href="/app">
                 <Home className="h-4 w-4" />
                 <span>Back to Desk</span>
-              </a>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem>
-            <SidebarMenuButton asChild title="The current Security Dashboard, until v2 replaces it">
-              <a href="/security-dashboard">
-                <History className="h-4 w-4" />
-                <span>Current dashboard</span>
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>
